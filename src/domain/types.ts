@@ -126,9 +126,9 @@ export interface FirstPass {
 }
 
 export interface Proposal {
-  /** Stable internal identifier. BNP numbers repeat for refreshes, so they are never the key. */
+  /** Stable internal identifier. B&P numbers repeat for refreshes, so they are never the key. */
   id: string;
-  bnp: string;
+  bpNumber: string;
   category: CategoryId;
   assigneeId: string;
   /** Position inside the assignee's bucket. */

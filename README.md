@@ -1,6 +1,6 @@
 # B&P Proposal Tracker
 
-> **DEMONSTRATION ONLY — SYNTHETIC SAMPLE DATA.** This is not an officially deployed Leonardo DRS system and is not approved or endorsed by Leonardo DRS. Every proposal record, BNP number, part number, assignment and performance metric is fictional.
+> **DEMONSTRATION ONLY — SYNTHETIC SAMPLE DATA.** This is not an officially deployed Leonardo DRS system and is not approved or endorsed by Leonardo DRS. Every proposal record, B&P number, part number, assignment and performance metric is fictional.
 
 One application in place of three separate tools: the Microsoft Teams action-item board, the Excel B&P tracker with complexity scoring, and individual and team performance reporting. A proposal is entered once. The board, the category trackers and every analytic read that same record.
 
@@ -9,8 +9,8 @@ One application in place of three separate tools: the Microsoft Teams action-ite
 | Area | Highlights |
 |---|---|
 | **Overview** | Six KPIs: active, due this week, overdue, completed this month, on-time and first-pass (YTD). Workload by employee and category, active proposals by category, overdue and upcoming lists, high-complexity work in flight, recent activity. Every number opens the matching filtered records. |
-| **Action Item Board** | A bucket per employee in their colour, with active and overdue counts and Add Task. Drag to reorder or reassign; drag bucket headers to reorder buckets. The completion checkbox comes with an undo toast. Each bucket has a collapsible Completed Tasks section with reopen. Filters cover employee, category, tag, tier, due window and originals vs refreshes, plus search across BNP, part number and notes. Click a name or avatar to change display name, initials or colour. |
-| **Proposal Tracker** | Spares, Repairs, Production and Commercial Nuclear tabs, each with the columns specified for it in the brief. Inline editing of dates, owner, part number, scores (definitions shown in the picker) and Range BOMs. Click a weighted score for its full breakdown. Also: frozen BNP column, sticky headers, resizable and hideable columns, extra columns (tags, refresh, raw and adjusted OTD, exception, first-pass, lead time, original), density toggle, sorting, filters, multi-select bulk reassign, tag and complete, CSV export, and CSV import with mapping, preview, validation and duplicate checks. |
+| **Action Item Board** | A bucket per employee in their colour, with active and overdue counts and Add Task. Drag to reorder or reassign; drag bucket headers to reorder buckets. The completion checkbox comes with an undo toast. Each bucket has a collapsible Completed Tasks section with reopen. Filters cover employee, category, tag, tier, due window and originals vs refreshes, plus search across B&P, part number and notes. Click a name or avatar to change display name, initials or colour. |
+| **Proposal Tracker** | Spares, Repairs, Production and Commercial Nuclear tabs, each with the columns specified for it in the brief. Inline editing of dates, owner, part number, scores (definitions shown in the picker) and Range BOMs. Click a weighted score for its full breakdown. Also: frozen B&P column, sticky headers, resizable and hideable columns, extra columns (tags, refresh, raw and adjusted OTD, exception, first-pass, lead time, original), density toggle, sorting, filters, multi-select bulk reassign, tag and complete, CSV export, and CSV import with mapping, preview, validation and duplicate checks. |
 | **Proposal drawer** | Details, Complexity (a live 1–5 scorer with definitions, weighted contributions, Range BOM points and a tier scale), Performance (raw and adjusted on-time, delivery exceptions, first-pass accuracy, lead time), Notes (timestamped, pinned, edited, copied) and the automatic Activity history. Also create-refresh and delete. |
 | **Analytics: Team** | Month, YTD, full-year and custom periods; employee, category, tier and refresh filters; comparison with the previous equivalent period, shown only when the data covers it. Category mix, individual contribution, contribution by category (four donuts), on-time and first-pass donuts, a side-by-side comparison with complexity context, lead time min/avg/max (calendar or business days), volume (grouped or stacked), refresh analysis and complexity mix. Year trends: demand vs completion, monthly completions by employee, monthly category volume, and performance trends. Chart segments and counts drill down to the underlying records. |
 | **Analytics: Individual** | Employee selector; seven KPIs including active workload; volume, category mix, refreshes, complexity mix, on-time with exception detail, first-pass, lead time, monthly trends, and a filterable proposal history. |
@@ -83,7 +83,7 @@ The site uses relative asset paths and hash routes, so it works under `/<repo>/`
 
 ## Security notes
 
-- Synthetic data only. Do not enter real BNP numbers, part numbers, supplier names, controlled technical information or employee performance data.
+- Synthetic data only. Do not enter real B&P numbers, part numbers, supplier names, controlled technical information or employee performance data.
 - No credentials, API keys or third-party network calls; fonts are bundled.
 - CSV exports neutralise spreadsheet formula injection.
 - Moving beyond a demonstration requires corporate IT and security approval, approved hosting, centralised authentication (for example Microsoft Entra ID), an authorised database and role-based access controls.

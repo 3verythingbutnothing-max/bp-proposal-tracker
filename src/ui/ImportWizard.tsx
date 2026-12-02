@@ -9,10 +9,10 @@ import { IconDownload, IconUpload } from './icons';
 import { Button, Checkbox, Modal, cx } from './primitives';
 
 const TEMPLATE_HEADERS: Record<CategoryId, string[]> = {
-  spares: ['BNP Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
-  repairs: ['BNP Number', 'Assigned To', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Notes'],
-  production: ['BNP Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
-  nuclear: ['BNP Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
+  spares: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
+  repairs: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Notes'],
+  production: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
+  nuclear: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
 };
 
 export function downloadTemplate(cat: CategoryId, name: string) {
@@ -110,7 +110,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
   const setCand = (i: number, patch: Partial<ImportCandidate> | ((c: ImportCandidate) => Partial<ImportCandidate>)) =>
     setCandidates((cs) => cs.map((c, j) => (j === i ? { ...c, ...(typeof patch === 'function' ? patch(c) : patch) } : c)));
 
-  const mappedBnp = mapping.includes('bnp');
+  const mappedBpNumber = mapping.includes('bpNumber');
   const mappedAssignee = mapping.includes('assignee');
 
   return (
@@ -124,9 +124,9 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
           <Button onClick={close}>Cancel</Button>
         ) : step === 2 ? (
           <>
-            {(!mappedBnp || !mappedAssignee) && <span className="err small foot-hint">Map BNP Number and Assigned To to continue.</span>}
+            {(!mappedBpNumber || !mappedAssignee) && <span className="err small foot-hint">Map B&P Number and Assigned To to continue.</span>}
             <Button onClick={reset}>Back</Button>
-            <Button variant="primary" disabled={!mappedBnp || !mappedAssignee} onClick={validate}>
+            <Button variant="primary" disabled={!mappedBpNumber || !mappedAssignee} onClick={validate}>
               Validate {body.length} rows
             </Button>
           </>
@@ -238,7 +238,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
                 <tr>
                   <th>Import</th>
                   <th>Row</th>
-                  <th>BNP</th>
+                  <th>B&P</th>
                   <th>Owner</th>
                   <th>Status</th>
                   <th>Refresh</th>
@@ -252,7 +252,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
                       <Checkbox checked={c.include} onChange={(v) => setCand(i, { include: v })} label={`Import row ${c.rowNumber}`} />
                     </td>
                     <td className="muted">{c.rowNumber}</td>
-                    <td className="mono strong">{c.proposal.bnp || '—'}</td>
+                    <td className="mono strong">{c.proposal.bpNumber || '—'}</td>
                     <td>{L.empById.get(c.proposal.assigneeId)?.displayName ?? '—'}</td>
                     <td>{c.proposal.status === 'completed' ? 'Completed' : 'Active'}</td>
                     <td>

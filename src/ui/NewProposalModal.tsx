@@ -11,12 +11,12 @@ import { Avatar, Button, Field, Modal, Toggle, cx } from './primitives';
 import { TagPicker } from './TagPicker';
 import { TAG_SWATCH } from './uiConstants';
 
-/** Create a proposal. Only BNP, category and owner are required; everything else can follow later. */
+/** Create a proposal. Only B&P, category and owner are required; everything else can follow later. */
 export function NewProposalModal({ open, preset, onClose }: { open: boolean; preset: { assigneeId?: string; category?: CategoryId }; onClose: () => void }) {
   const L = useLookups();
   const proposals = useData((d) => d.proposals);
   const holidays = useData((d) => d.settings.holidays);
-  const [bnp, setBnp] = useState('');
+  const [bpNumber, setBnp] = useState('');
   const [category, setCategory] = useState<CategoryId>('spares');
   const [assigneeId, setAssigneeId] = useState('');
   const [kickoff, setKickoff] = useState(todayISO());
@@ -49,13 +49,13 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
   }, [open]);
 
   const cat = L.catById.get(category);
-  const existing = bnp.trim() ? proposals.filter((p) => p.bnp.toLowerCase() === bnp.trim().toLowerCase()) : [];
+  const existing = bpNumber.trim() ? proposals.filter((p) => p.bpNumber.toLowerCase() === bpNumber.trim().toLowerCase()) : [];
   const errors = {
-    bnp: !bnp.trim() ? 'BNP number is required.' : null,
+    bpNumber: !bpNumber.trim() ? 'B&P number is required.' : null,
     assignee: !assigneeId ? 'Choose an owner.' : null,
     due: due && kickoff && due < kickoff ? 'Due date is before kickoff.' : null,
   };
-  const valid = !errors.bnp && !errors.assignee && !errors.due;
+  const valid = !errors.bpNumber && !errors.assignee && !errors.due;
 
   const submit = () => {
     setTouched(true);
@@ -63,7 +63,7 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
     const latestOriginal = existing.filter((p) => p.status === 'completed').sort((a, b) => (b.completedDate ?? '').localeCompare(a.completedDate ?? ''))[0];
     const id = store.createProposal(
       {
-        bnp,
+        bpNumber,
         category,
         assigneeId,
         kickoffDate: isValidISO(kickoff) ? kickoff : null,
@@ -78,7 +78,7 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
       note,
     );
     onClose();
-    toast(`${bnp.trim()} created for ${L.empById.get(assigneeId)?.displayName}`, { tone: 'success', action: { label: 'Open', run: () => openProposal(id) } });
+    toast(`${bpNumber.trim()} created for ${L.empById.get(assigneeId)?.displayName}`, { tone: 'success', action: { label: 'Open', run: () => openProposal(id) } });
   };
 
   return (
@@ -89,7 +89,7 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
       width={760}
       footer={
         <>
-          <span className="muted small foot-hint">Only BNP number, category and owner are required.</span>
+          <span className="muted small foot-hint">Only B&P number, category and owner are required.</span>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={submit} disabled={touched && !valid}>
             Create proposal
@@ -105,8 +105,8 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
         }}
       >
         <div className="form-grid">
-          <Field label="BNP number" required hint={touched && errors.bnp ? <span className="err">{errors.bnp}</span> : undefined}>
-            <input className={cx('input mono', touched && errors.bnp && 'is-invalid')} value={bnp} onChange={(e) => setBnp(e.target.value)} placeholder="BNP-26-0000" data-autofocus />
+          <Field label="B&P number" required hint={touched && errors.bpNumber ? <span className="err">{errors.bpNumber}</span> : undefined}>
+            <input className={cx('input mono', touched && errors.bpNumber && 'is-invalid')} value={bpNumber} onChange={(e) => setBnp(e.target.value)} placeholder="B&P-26-0000" data-autofocus />
           </Field>
           <Field label="Part number">
             <input className="input mono" value={part} onChange={(e) => setPart(e.target.value)} placeholder="Optional" />
@@ -114,7 +114,7 @@ export function NewProposalModal({ open, preset, onClose }: { open: boolean; pre
         </div>
         {existing.length > 0 && (
           <div className="inline-info">
-            {existing.length} existing record{existing.length > 1 ? 's' : ''} use this BNP (latest kickoff {fmtDate(existing.map((p) => p.kickoffDate ?? '').sort().pop(), true)}). A repeated BNP is usually a refresh — it will be stored as a separate record.
+            {existing.length} existing record{existing.length > 1 ? 's' : ''} use this B&P (latest kickoff {fmtDate(existing.map((p) => p.kickoffDate ?? '').sort().pop(), true)}). A repeated B&P is usually a refresh — it will be stored as a separate record.
             {!isRefresh && (
               <button type="button" className="link-btn" onClick={() => setIsRefresh(true)}>
                 Mark as refresh
@@ -207,7 +207,7 @@ export function RefreshModal({ originalId, onClose }: { originalId: string | nul
     const id = store.createRefresh(original.id, { assigneeId, kickoffDate: kickoff, dueDate: isValidISO(due) ? due : null, note });
     onClose();
     if (id) {
-      toast(`Refresh of ${original.bnp} created`, { tone: 'success' });
+      toast(`Refresh of ${original.bpNumber} created`, { tone: 'success' });
       openProposal(id);
     }
   };
@@ -215,7 +215,7 @@ export function RefreshModal({ originalId, onClose }: { originalId: string | nul
     <Modal
       open={!!originalId}
       onClose={onClose}
-      title={`Create refresh — ${original.bnp}`}
+      title={`Create refresh — ${original.bpNumber}`}
       width={600}
       footer={
         <>
@@ -228,7 +228,7 @@ export function RefreshModal({ originalId, onClose }: { originalId: string | nul
     >
       <div className="stack-lg">
         <p className="muted">
-          The original (completed {fmtDate(original.completedDate, true)}) is preserved. The refresh keeps the BNP and part number, carries forward tags and complexity inputs, and gets its own record, dates and completion.
+          The original (completed {fmtDate(original.completedDate, true)}) is preserved. The refresh keeps the B&P and part number, carries forward tags and complexity inputs, and gets its own record, dates and completion.
         </p>
         <Field label="Assigned to">
           <div className="emp-choice">

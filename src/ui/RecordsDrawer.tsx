@@ -10,13 +10,13 @@ import { CategoryChip, Drawer, EmployeeName, IconButton, TierBadge, cx } from '.
 export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onClose: () => void }) {
   const rows = useRows();
   const L = useLookups();
-  const [sort, setSort] = useState<'date' | 'bnp'>('date');
+  const [sort, setSort] = useState<'date' | 'bpNumber'>('date');
   const list = useMemo(() => {
     if (!view) return [];
     const ids = new Set(view.ids);
     const r = rows.filter((x) => ids.has(x.p.id));
     return r.sort((a, b) =>
-      sort === 'bnp' ? a.p.bnp.localeCompare(b.p.bnp) : (b.p.completedDate ?? b.p.dueDate ?? '').localeCompare(a.p.completedDate ?? a.p.dueDate ?? ''),
+      sort === 'bpNumber' ? a.p.bpNumber.localeCompare(b.p.bpNumber) : (b.p.completedDate ?? b.p.dueDate ?? '').localeCompare(a.p.completedDate ?? a.p.dueDate ?? ''),
     );
   }, [view, rows, sort]);
   return (
@@ -33,9 +33,9 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
                 </div>
               </div>
               <div className="drawer-actions">
-                <select className="input input-sm" value={sort} onChange={(e) => setSort(e.target.value as 'date' | 'bnp')} aria-label="Sort records">
+                <select className="input input-sm" value={sort} onChange={(e) => setSort(e.target.value as 'date' | 'bpNumber')} aria-label="Sort records">
                   <option value="date">Newest first</option>
-                  <option value="bnp">BNP number</option>
+                  <option value="bpNumber">B&P number</option>
                 </select>
                 <IconButton label="Close (Esc)" onClick={onClose}>
                   <IconX />
@@ -47,7 +47,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
             <table className="records-table">
               <thead>
                 <tr>
-                  <th>BNP</th>
+                  <th>B&P</th>
                   <th>Category</th>
                   <th>Owner</th>
                   <th>Due</th>
@@ -61,7 +61,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
                 {list.map((r) => (
                   <tr key={r.p.id} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
                     <td className="mono strong">
-                      {r.p.bnp}
+                      {r.p.bpNumber}
                       {r.p.isRefresh && <IconRefresh size={13} className="inline-icon" aria-label="Refresh" />}
                     </td>
                     <td>

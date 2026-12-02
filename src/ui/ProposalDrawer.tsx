@@ -41,7 +41,7 @@ export function ProposalDrawer({ id }: { id: string | null }) {
   }, [proposal]);
   const p = proposal ?? shown;
   return (
-    <Drawer open={!!id && !!proposal} onClose={closeProposal} label={p ? `Proposal ${p.bnp}` : 'Proposal'} width={720}>
+    <Drawer open={!!id && !!proposal} onClose={closeProposal} label={p ? `Proposal ${p.bpNumber}` : 'Proposal'} width={720}>
       {p && <DrawerBody p={p} tab={tab} setTab={setTab} />}
     </Drawer>
   );
@@ -64,7 +64,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
       <header className="drawer-head">
         <div className="drawer-title-row">
           <div className="drawer-id">
-            <h2 className="mono">{p.bnp}</h2>
+            <h2 className="mono">{p.bpNumber}</h2>
             <div className="drawer-chips">
               <CategoryChip category={cat} />
               <span className={cx('status-pill', p.status === 'completed' ? 'is-done' : row?.overdue ? 'is-overdue' : 'is-active')}>
@@ -90,8 +90,8 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
                 <button type="button" className="menu-item" disabled={p.status !== 'completed'} onClick={() => { more.close(); setUI({ refreshFrom: p.id }); }}>
                   <IconRefresh size={16} /> Create refresh
                 </button>
-                <button type="button" className="menu-item" onClick={() => { more.close(); void navigator.clipboard?.writeText(p.bnp); toast('BNP number copied'); }}>
-                  <IconCopy size={16} /> Copy BNP number
+                <button type="button" className="menu-item" onClick={() => { more.close(); void navigator.clipboard?.writeText(p.bpNumber); toast('B&P number copied'); }}>
+                  <IconCopy size={16} /> Copy B&P number
                 </button>
                 <button type="button" className="menu-item danger" onClick={() => { more.close(); setConfirmDelete(true); }}>
                   <IconTrash size={16} /> Delete proposal
@@ -108,7 +108,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
             <IconLink size={15} />
             {original && (
               <button type="button" className="link-btn" onClick={() => openProposal(original.id)}>
-                Refresh of {original.bnp} (completed {fmtDate(original.completedDate, true)})
+                Refresh of {original.bpNumber} (completed {fmtDate(original.completedDate, true)})
               </button>
             )}
             {refreshes.map((r) => (
@@ -144,7 +144,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
       <Modal
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title={`Delete ${p.bnp}?`}
+        title={`Delete ${p.bpNumber}?`}
         width={460}
         footer={
           <>
@@ -155,7 +155,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
                 setConfirmDelete(false);
                 closeProposal();
                 store.deleteProposal(p.id);
-                undoable(`${p.bnp} deleted`);
+                undoable(`${p.bpNumber} deleted`);
               }}
             >
               Delete proposal
@@ -205,8 +205,8 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
   return (
     <div className="stack-lg">
       <div className="form-grid">
-        <Field label="BNP number" required>
-          <TextCommit value={p.bnp} mono label="BNP number" onCommit={(v) => v && up({ bnp: v })} />
+        <Field label="B&P number" required>
+          <TextCommit value={p.bpNumber} mono label="B&P number" onCommit={(v) => v && up({ bpNumber: v })} />
         </Field>
         <Field label="Part number">
           <TextCommit value={p.partNumber} mono label="Part number" placeholder="Add part number" onCommit={(v) => up({ partNumber: v })} />
@@ -294,8 +294,8 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
 
 function OriginalPicker({ p }: { p: Proposal }) {
   const all = useData((d) => d.proposals);
-  const candidates = useMemo(() => all.filter((x) => x.bnp === p.bnp && x.id !== p.id && x.status === 'completed'), [all, p.bnp, p.id]);
-  if (!candidates.length) return <span className="muted">No completed proposal with this BNP to link.</span>;
+  const candidates = useMemo(() => all.filter((x) => x.bpNumber === p.bpNumber && x.id !== p.id && x.status === 'completed'), [all, p.bpNumber, p.id]);
+  if (!candidates.length) return <span className="muted">No completed proposal with this B&P to link.</span>;
   return (
     <label className="inline-field">
       <span>Original</span>
@@ -346,7 +346,7 @@ function ComplexityTab({ p }: { p: Proposal }) {
     setDraft(next);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      store.updateProposal(p.id, { complexity: next }, { undo: `Score ${p.bnp}` });
+      store.updateProposal(p.id, { complexity: next }, { undo: `Score ${p.bpNumber}` });
       if (completed) store.recalculateComplexity(p.id);
     }, 450);
   };

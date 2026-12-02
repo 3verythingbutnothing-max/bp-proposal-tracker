@@ -8,13 +8,13 @@ export function toggleComplete(id: string) {
   if (!p) return;
   if (p.status === 'active') {
     store.completeProposal(id);
-    toast(`${p.bnp} completed`, {
+    toast(`${p.bpNumber} completed`, {
       tone: 'success',
       action: { label: 'Undo', run: () => store.undo() },
     });
   } else {
     store.reopenProposal(id);
-    toast(`${p.bnp} reopened`, { action: { label: 'Undo', run: () => store.undo() } });
+    toast(`${p.bpNumber} reopened`, { action: { label: 'Undo', run: () => store.undo() } });
   }
 }
 

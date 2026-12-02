@@ -30,7 +30,7 @@
 | Employees | `Employee` (`id`, names, initials, colour, `active`, bucket `order`) |
 | Proposal categories | `Category` (colour, Range BOM applicability, Planning Start field, lead-time baseline, applicable criteria) |
 | Tags / proposal tags | `Tag`; many-to-many via `Proposal.tagIds` |
-| Proposals | `Proposal`. The stable `id` is the key; `bnp` may repeat |
+| Proposals | `Proposal`. The stable `id` is the key; `bpNumber` may repeat |
 | Notes | `Proposal.notes[]` (timestamp, simulated author, pinned, edited) |
 | Activity | `Proposal.activity[]`, appended automatically on every significant change |
 | Complexity criteria / definitions | `ComplexityConfig.criteria[]` (weights, five definitions, numeric thresholds, provisional flags) |

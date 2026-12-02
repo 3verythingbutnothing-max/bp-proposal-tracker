@@ -97,7 +97,7 @@ function DemoBanner() {
       <Modal open={open} onClose={() => setUI({ disclaimerOpen: false })} title="Demonstration only — synthetic sample data" width={560}>
         <div className="prose">
           <p>This application contains synthetic demonstration data and is not an officially deployed Leonardo DRS system. It is not approved, deployed, or endorsed by Leonardo DRS.</p>
-          <p>All proposal records, BNP numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
+          <p>All proposal records, B&P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
           <p>Data is stored only in this browser (IndexedDB). It is not shared with other users or sent to any server. The simulated user name used for notes is not an authenticated identity.</p>
         </div>
       </Modal>
@@ -128,7 +128,7 @@ function TopBar({ page }: { page: string }) {
       <div className="topbar-actions">
         <button type="button" className="search-trigger" onClick={() => setUI({ searchOpen: true })} aria-label="Search proposals">
           <IconSearch size={16} />
-          <span>Search BNP, part, notes</span>
+          <span>Search B&P, part, notes</span>
           <kbd>⌘K</kbd>
         </button>
         <button
@@ -184,7 +184,7 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
     const s = q.trim().toLowerCase();
     if (!s) return proposals.filter((p) => p.status === 'active').sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9')).slice(0, 8);
     return proposals
-      .filter((p) => p.bnp.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))
+      .filter((p) => p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))
       .sort((a, b) => (a.status === b.status ? (b.kickoffDate ?? '').localeCompare(a.kickoffDate ?? '') : a.status === 'active' ? -1 : 1))
       .slice(0, 12);
   }, [q, proposals]);
@@ -204,7 +204,7 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
               ref={inputRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by BNP number, part number, or note text"
+              placeholder="Search by B&P number, part number, or note text"
               aria-label="Search proposals"
               onKeyDown={(e) => {
                 if (e.key === 'Escape') onClose();
@@ -230,7 +230,7 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
               return (
                 <li key={p.id}>
                   <button type="button" role="option" aria-selected={i === idx} className={cx('search-row', i === idx && 'is-on')} onMouseEnter={() => setIdx(i)} onClick={() => choose(p.id)}>
-                    <span className="mono strong">{p.bnp}</span>
+                    <span className="mono strong">{p.bpNumber}</span>
                     {p.isRefresh && <span className="mini-flag">Refresh</span>}
                     <CategoryChip category={L.catById.get(p.category)} compact />
                     <span className="search-meta">{p.partNumber}</span>

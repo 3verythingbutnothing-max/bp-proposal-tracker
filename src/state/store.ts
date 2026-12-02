@@ -226,7 +226,7 @@ class Store {
       out.push(this.act('firstPass', next.firstPass.status === 'accurate' ? 'Marked first-pass accurate' : `Corrections required${next.firstPass.reason ? `: ${next.firstPass.reason}` : ''}`));
     if ((prev.deliveryException?.reason ?? null) !== (next.deliveryException?.reason ?? null))
       out.push(this.act('exception', next.deliveryException ? `Delivery exception recorded: ${next.deliveryException.reason}` : 'Delivery exception removed'));
-    if (prev.bnp !== next.bnp || prev.partNumber !== next.partNumber) out.push(this.act('edited', 'Identifiers updated'));
+    if (prev.bpNumber !== next.bpNumber || prev.partNumber !== next.partNumber) out.push(this.act('edited', 'Identifiers updated'));
     return out;
   }
 
@@ -243,12 +243,12 @@ class Store {
 
   /* ───────────── proposal actions ───────────── */
 
-  createProposal(input: Partial<Proposal> & Pick<Proposal, 'bnp' | 'category' | 'assigneeId'>, firstNote?: string): string {
+  createProposal(input: Partial<Proposal> & Pick<Proposal, 'bpNumber' | 'category' | 'assigneeId'>, firstNote?: string): string {
     const id = uid('p');
     const ts = now();
     let p: Proposal = {
       id,
-      bnp: input.bnp.trim(),
+      bpNumber: input.bpNumber.trim(),
       category: input.category,
       assigneeId: input.assigneeId,
       order: this.nextOrder(input.assigneeId),
@@ -267,13 +267,13 @@ class Store {
       firstPass: { status: this.state.data.settings.defaultFirstPass },
       deliveryException: null,
       notes: firstNote?.trim() ? [{ id: uid('n'), at: ts, author: this.actor(), text: firstNote.trim(), pinned: false }] : [],
-      activity: [this.act('created', input.isRefresh ? `Refresh created for ${input.bnp}` : `Proposal created and assigned to ${this.empName(input.assigneeId)}`)],
+      activity: [this.act('created', input.isRefresh ? `Refresh created for ${input.bpNumber}` : `Proposal created and assigned to ${this.empName(input.assigneeId)}`)],
       createdAt: ts,
       updatedAt: ts,
       source: 'user',
     };
     p = this.syncRefresh(null, p);
-    this.commit({ proposals: [...this.state.data.proposals, p] }, { undo: `Create ${p.bnp}` });
+    this.commit({ proposals: [...this.state.data.proposals, p] }, { undo: `Create ${p.bpNumber}` });
     return id;
   }
 
@@ -287,7 +287,7 @@ class Store {
     next = this.syncRefresh(prev, next);
     const acts = this.diffActivity(prev, next);
     next = { ...next, activity: [...prev.activity, ...acts], updatedAt: now() };
-    this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: opts.undo ?? `Edit ${prev.bnp}` });
+    this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: opts.undo ?? `Edit ${prev.bpNumber}` });
   }
 
   bulkUpdate(ids: string[], patch: (p: Proposal) => Partial<Proposal>, label: string) {
@@ -329,7 +329,7 @@ class Store {
       return p;
     });
     if (reassigned) proposals = this.renumber(proposals);
-    this.commit({ proposals }, { undo: reassigned ? `Move ${prev.bnp} to ${this.empName(assigneeId)}` : `Reorder ${prev.bnp}` });
+    this.commit({ proposals }, { undo: reassigned ? `Move ${prev.bpNumber} to ${this.empName(assigneeId)}` : `Reorder ${prev.bpNumber}` });
   }
 
   completeProposal(id: string, completedDate?: ISODate) {
@@ -346,7 +346,7 @@ class Store {
       activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})${result.complete ? ` — complexity finalised under scoring v${this.activeConfig.version}` : ''}`)],
       updatedAt: now(),
     };
-    this.commit({ proposals: this.renumber(this.mapProposals((p) => (p.id === id ? next : p))) }, { undo: `Complete ${prev.bnp}` });
+    this.commit({ proposals: this.renumber(this.mapProposals((p) => (p.id === id ? next : p))) }, { undo: `Complete ${prev.bpNumber}` });
   }
 
   reopenProposal(id: string) {
@@ -368,7 +368,7 @@ class Store {
       ],
       updatedAt: now(),
     };
-    this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: `Reopen ${prev.bnp}` });
+    this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: `Reopen ${prev.bpNumber}` });
   }
 
   createRefresh(originalId: string, opts: { assigneeId: string; kickoffDate: ISODate; dueDate: ISODate | null; note?: string }): string | null {
@@ -376,7 +376,7 @@ class Store {
     if (!o) return null;
     const id = this.createProposal(
       {
-        bnp: o.bnp,
+        bpNumber: o.bpNumber,
         category: o.category,
         assigneeId: opts.assigneeId,
         kickoffDate: opts.kickoffDate,
@@ -393,7 +393,7 @@ class Store {
     // Record the link on the original as well.
     const orig = this.get(originalId)!;
     this.commit({
-      proposals: this.mapProposals((p) => (p.id === originalId ? { ...orig, activity: [...orig.activity, this.act('refresh', `Refresh requested (${o.bnp})`)] } : p)),
+      proposals: this.mapProposals((p) => (p.id === originalId ? { ...orig, activity: [...orig.activity, this.act('refresh', `Refresh requested (${o.bpNumber})`)] } : p)),
     });
     return id;
   }
@@ -417,7 +417,7 @@ class Store {
             : p,
         ),
       },
-      { undo: `Recalculate ${prev.bnp}` },
+      { undo: `Recalculate ${prev.bpNumber}` },
     );
   }
 
@@ -432,7 +432,7 @@ class Store {
   deleteProposal(id: string) {
     const prev = this.get(id);
     if (!prev) return;
-    this.commit({ proposals: this.renumber(this.state.data.proposals.filter((p) => p.id !== id)) }, { undo: `Delete ${prev.bnp}` });
+    this.commit({ proposals: this.renumber(this.state.data.proposals.filter((p) => p.id !== id)) }, { undo: `Delete ${prev.bpNumber}` });
   }
 
   /* ───────────── notes ───────────── */

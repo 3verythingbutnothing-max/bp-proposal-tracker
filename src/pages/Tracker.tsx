@@ -14,7 +14,7 @@ import { ImportWizard } from '../ui/ImportWizard';
 import { Avatar, Button, Checkbox, MultiSelect, Popover, Segmented, TagChip, TierBadge, cx, usePopover } from '../ui/primitives';
 
 type ColKey =
-  | 'bnp' | 'assignee' | 'kickoff' | 'planningStart' | 'due' | 'completed' | 'part'
+  | 'bpNumber' | 'assignee' | 'kickoff' | 'planningStart' | 'due' | 'completed' | 'part'
   | CriterionId | 'rangeBoms' | 'weighted' | 'tier' | 'notes'
   | 'tags' | 'refresh' | 'status' | 'otdRaw' | 'otdAdj' | 'exception' | 'firstPass' | 'leadTime' | 'original';
 
@@ -27,10 +27,10 @@ interface ColDef {
 }
 
 const BASE_ORDER: Record<CategoryId, ColKey[]> = {
-  spares: ['bnp', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
-  repairs: ['bnp', 'assignee', 'kickoff', 'planningStart', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'weighted', 'tier', 'notes'],
-  production: ['bnp', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
-  nuclear: ['bnp', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
+  spares: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
+  repairs: ['bpNumber', 'assignee', 'kickoff', 'planningStart', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'weighted', 'tier', 'notes'],
+  production: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
+  nuclear: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
 };
 const OPTIONAL: ColKey[] = ['tags', 'refresh', 'status', 'otdRaw', 'otdAdj', 'exception', 'firstPass', 'leadTime', 'original'];
 
@@ -43,7 +43,7 @@ function colDefs(L: Lookups): Record<ColKey, ColDef> {
     sort: (r) => effectiveScore(L.config.criteria.find((c) => c.id === id)!, r.p.complexity),
   });
   return {
-    bnp: { key: 'bnp', label: 'BNP Number', width: 168, sort: (r) => r.p.bnp },
+    bpNumber: { key: 'bpNumber', label: 'B&P Number', width: 168, sort: (r) => r.p.bpNumber },
     assignee: { key: 'assignee', label: 'Assigned To', width: 150, sort: (r) => L.empById.get(r.p.assigneeId)?.displayName ?? '' },
     kickoff: { key: 'kickoff', label: 'Kickoff Date', width: 128, sort: (r) => r.p.kickoffDate },
     planningStart: { key: 'planningStart', label: 'Planning Start Date', width: 150, sort: (r) => r.p.planningStartDate },
@@ -134,7 +134,7 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
   const colsPop = usePopover();
 
   const order = [...BASE_ORDER[category].filter((k) => !(k === 'rangeBoms' && !cat.rangeBomsApply)), ...(cat.rangeBomsApply && !BASE_ORDER[category].includes('rangeBoms') ? (['rangeBoms'] as ColKey[]) : []), ...OPTIONAL];
-  const visible = order.filter((k) => k === 'bnp' || (OPTIONAL.includes(k) ? prefs.shown.includes(k) : !prefs.hidden.includes(k)));
+  const visible = order.filter((k) => k === 'bpNumber' || (OPTIONAL.includes(k) ? prefs.shown.includes(k) : !prefs.hidden.includes(k)));
   const width = (k: ColKey) => prefs.widths[k] ?? defs[k].width;
 
   const list = useMemo(() => {
@@ -145,7 +145,7 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
     if (tiers.length) out = out.filter((r) => tiers.includes(r.complexity.tier ?? 'none'));
     if (refresh === 'original') out = out.filter((r) => !r.p.isRefresh);
     if (refresh === 'refresh') out = out.filter((r) => r.p.isRefresh);
-    if (s) out = out.filter((r) => r.p.bnp.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)));
+    if (s) out = out.filter((r) => r.p.bpNumber.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)));
     if (sort) {
       const f = defs[sort.key].sort;
       if (f)
@@ -254,7 +254,7 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
           </div>
           <div className="option-list cols-list">
             {order
-              .filter((k) => k !== 'bnp')
+              .filter((k) => k !== 'bpNumber')
               .map((k) => {
                 const optional = OPTIONAL.includes(k);
                 const on = optional ? prefs.shown.includes(k) : !prefs.hidden.includes(k);
@@ -305,7 +305,7 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
                 const d = defs[k];
                 const s = sort?.key === k ? sort.dir : 0;
                 return (
-                  <th key={k} className={cx(k === 'bnp' && 'sticky-col bnp-col', d.align && `al-${d.align}`)} aria-sort={s === 1 ? 'ascending' : s === -1 ? 'descending' : 'none'}>
+                  <th key={k} className={cx(k === 'bpNumber' && 'sticky-col bp-col', d.align && `al-${d.align}`)} aria-sort={s === 1 ? 'ascending' : s === -1 ? 'descending' : 'none'}>
                     <button
                       type="button"
                       className="th-btn"
@@ -335,7 +335,7 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
                         return n;
                       })
                     }
-                    label={`Select ${r.p.bnp}`}
+                    label={`Select ${r.p.bpNumber}`}
                   />
                 </td>
                 {visible.map((k) => (
@@ -424,7 +424,7 @@ function BulkBar({ ids, onClear, onExport }: { ids: string[]; onClear: () => voi
 function csvValue(k: ColKey, r: Row, L: Lookups): string | number | null {
   const p = r.p;
   switch (k) {
-    case 'bnp': return p.bnp;
+    case 'bpNumber': return p.bpNumber;
     case 'assignee': return L.empById.get(p.assigneeId)?.displayName ?? '';
     case 'kickoff': return p.kickoffDate;
     case 'planningStart': return p.planningStartDate;
@@ -445,7 +445,7 @@ function csvValue(k: ColKey, r: Row, L: Lookups): string | number | null {
     case 'exception': return p.deliveryException?.reason ?? '';
     case 'firstPass': return p.firstPass.status === 'accurate' ? 'First-pass accurate' : 'Corrections required';
     case 'leadTime': return r.leadTime;
-    case 'original': return p.originalId ? store.get(p.originalId)?.bnp ?? '' : '';
+    case 'original': return p.originalId ? store.get(p.originalId)?.bpNumber ?? '' : '';
   }
 }
 
@@ -477,11 +477,11 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
   };
 
   switch (col) {
-    case 'bnp':
+    case 'bpNumber':
       return (
-        <td className="sticky-col bnp-col">
-          <button type="button" className="bnp-link mono" onClick={() => openProposal(p.id)} title="Open proposal">
-            {p.bnp}
+        <td className="sticky-col bp-col">
+          <button type="button" className="bp-link mono" onClick={() => openProposal(p.id)} title="Open proposal">
+            {p.bpNumber}
             {p.isRefresh && <IconRefresh size={13} className="inline-icon" aria-label="Refresh" />}
             <IconExternal size={13} className="open-ind" />
           </button>
@@ -567,7 +567,7 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
     case 'refresh':
       return (
         <td className="al-center">
-          <Checkbox checked={p.isRefresh} onChange={(v) => up({ isRefresh: v })} label={`${p.bnp} is a refresh`} />
+          <Checkbox checked={p.isRefresh} onChange={(v) => up({ isRefresh: v })} label={`${p.bpNumber} is a refresh`} />
         </td>
       );
     case 'status':
@@ -592,7 +592,7 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
       return <td className="al-right">{row.leadTime ?? <span className="blank" title={row.leadTimeIssue === 'missingBaseline' ? 'Missing baseline date' : undefined}>—</span>}</td>;
     case 'original': {
       const o = p.originalId ? store.get(p.originalId) : undefined;
-      return <td>{o ? <button type="button" className="link-btn" onClick={() => openProposal(o.id)}>{o.bnp} · {fmtDate(o.completedDate)}</button> : <span className="blank">—</span>}</td>;
+      return <td>{o ? <button type="button" className="link-btn" onClick={() => openProposal(o.id)}>{o.bpNumber} · {fmtDate(o.completedDate)}</button> : <span className="blank">—</span>}</td>;
     }
   }
 }
@@ -607,7 +607,7 @@ function ScoreCell({ p, criterion }: { p: Proposal; criterion: Criterion }) {
     c.scores[criterion.id] = s;
     if (criterion.id === 'lineItems') c.lineItemCount = null;
     if (criterion.id === 'commodity') c.commodityGroupCount = null;
-    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bnp}` });
+    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bpNumber}` });
     if (p.status === 'completed') store.recalculateComplexity(p.id);
     pop.close();
   };
@@ -618,7 +618,7 @@ function ScoreCell({ p, criterion }: { p: Proposal; criterion: Criterion }) {
     else c.commodityGroupCount = v;
     const s = scoreFromCount(criterion, v);
     if (s) c.scores[criterion.id] = s;
-    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bnp}` });
+    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bpNumber}` });
     if (p.status === 'completed') store.recalculateComplexity(p.id);
   };
   return (

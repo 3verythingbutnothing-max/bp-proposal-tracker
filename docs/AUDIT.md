@@ -21,7 +21,7 @@ No other DRS dashboards, proposal databases or shared design-system packages wer
 
 | Concept | DRS Hub | Proposal Workbench | B&P Proposal Tracker |
 |---|---|---|---|
-| Proposal record with a unique number | `Proposal.proposalNumber` (unique) | `Proposal.number` (unique) | `Proposal.bnp` (**not unique**: refreshes repeat it) plus a stable internal `id` |
+| Proposal record with a unique number | `Proposal.proposalNumber` (unique) | `Proposal.number` (unique) | `Proposal.bpNumber` (**not unique**: refreshes repeat it) plus a stable internal `id` |
 | Owner / analyst | `bidsProposalAnalystId` | `ownerId` | `assigneeId`, plus `completedBy` frozen at completion |
 | Status | 7-value enum | `DRAFT/SOURCING/IN_REVIEW/COMPLETE` | `active/completed` (the board and tracker only need this distinction) |
 | Due date | several (`materialQuoteDueDate`, …) | `materialDueDate` | `dueDate` |
@@ -60,7 +60,7 @@ A standalone, statically hosted single-page app for Phase One (as built), with e
 
 ## 7. Future migration considerations
 
-- Do not key on BNP number: the tracker stores refreshes as separate records sharing a BNP. A unique constraint on `number` (as in both existing schemas) would need relaxing or a revision column.
+- Do not key on B&P number: the tracker stores refreshes as separate records sharing a B&P. A unique constraint on `number` (as in both existing schemas) would need relaxing or a revision column.
 - Complexity snapshots must keep their `configVersion` so historical tiers stay reproducible after a migration.
 - Employee colour and display name are presentation preferences. Store them on the user or profile record, not on proposals.
 - Migrating Excel history should go through the tracker's import validation: duplicate detection, refresh confirmation, and treating missing values as missing rather than zero.

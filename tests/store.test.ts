@@ -15,7 +15,7 @@ beforeEach(async () => {
 
 describe('single source of truth workflows', () => {
   it('a proposal created once appears in the bucket, the category tracker and active workload', () => {
-    const id = store.createProposal({ bnp: 'BNP-T-0001', category: 'repairs', assigneeId: 'emp-jay', dueDate: today });
+    const id = store.createProposal({ bpNumber: 'B&P-T-0001', category: 'repairs', assigneeId: 'emp-jay', dueDate: today });
     const rows = store.rows(today);
     const row = rows.find((r) => r.p.id === id)!;
     expect(row.p.status).toBe('active');
@@ -27,7 +27,7 @@ describe('single source of truth workflows', () => {
   });
 
   it('dragging to another bucket reassigns ownership and logs it; reordering persists positions', () => {
-    const id = store.createProposal({ bnp: 'BNP-T-0002', category: 'spares', assigneeId: 'emp-emily' });
+    const id = store.createProposal({ bpNumber: 'B&P-T-0002', category: 'spares', assigneeId: 'emp-emily' });
     store.moveProposal(id, 'emp-giselle', 0);
     const p = store.get(id)!;
     expect(p.assigneeId).toBe('emp-giselle');
@@ -39,7 +39,7 @@ describe('single source of truth workflows', () => {
 
   it('completing captures completion date, owner and a frozen complexity snapshot; analytics update; reopen reverses', () => {
     const before = summarize(completedIn(store.rows(today), ALL)).completed;
-    const id = store.createProposal({ bnp: 'BNP-T-0003', category: 'spares', assigneeId: 'emp-emily', dueDate: today });
+    const id = store.createProposal({ bpNumber: 'B&P-T-0003', category: 'spares', assigneeId: 'emp-emily', dueDate: today });
     store.updateProposal(id, { complexity: { lineItemCount: 200, commodityGroupCount: 8, rangeBoms: 4, scores: { lineItems: 3, commodity: 4, supplier: 2, obsolescence: 3, otherEng: 2 } } });
     store.completeProposal(id);
     let p = store.get(id)!;
@@ -60,7 +60,7 @@ describe('single source of truth workflows', () => {
   });
 
   it('undo restores the previous state', () => {
-    const id = store.createProposal({ bnp: 'BNP-T-0004', category: 'spares', assigneeId: 'emp-emily' });
+    const id = store.createProposal({ bpNumber: 'B&P-T-0004', category: 'spares', assigneeId: 'emp-emily' });
     store.completeProposal(id);
     expect(store.get(id)!.status).toBe('completed');
     store.undo();
@@ -70,7 +70,7 @@ describe('single source of truth workflows', () => {
   });
 
   it('keeps the Refresh tag and the refresh designation in sync both ways', () => {
-    const id = store.createProposal({ bnp: 'BNP-T-0005', category: 'spares', assigneeId: 'emp-emily' });
+    const id = store.createProposal({ bpNumber: 'B&P-T-0005', category: 'spares', assigneeId: 'emp-emily' });
     store.updateProposal(id, { isRefresh: true });
     expect(store.get(id)!.tagIds).toContain(REFRESH_TAG_ID);
     store.updateProposal(id, { tagIds: [] });
@@ -79,13 +79,13 @@ describe('single source of truth workflows', () => {
     expect(store.get(id)!.isRefresh).toBe(true);
   });
 
-  it('creating a refresh preserves the original and links a new record with the same BNP', () => {
+  it('creating a refresh preserves the original and links a new record with the same B&P', () => {
     const original = store.data.proposals.find((p) => p.status === 'completed' && !p.isRefresh)!;
     const snapshotBefore = JSON.stringify(original.complexitySnapshot);
     const id = store.createRefresh(original.id, { assigneeId: 'emp-giselle', kickoffDate: today, dueDate: null })!;
     const r = store.get(id)!;
     expect(r.id).not.toBe(original.id);
-    expect(r.bnp).toBe(original.bnp);
+    expect(r.bpNumber).toBe(original.bpNumber);
     expect(r.isRefresh).toBe(true);
     expect(r.originalId).toBe(original.id);
     expect(r.status).toBe('active');

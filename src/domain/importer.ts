@@ -8,7 +8,7 @@ import type { Category, CategoryId, ComplexityConfig, Employee, Proposal, Score,
  */
 
 export type ImportField =
-  | 'bnp'
+  | 'bpNumber'
   | 'category'
   | 'assignee'
   | 'kickoff'
@@ -28,7 +28,7 @@ export type ImportField =
   | 'ignore';
 
 export const IMPORT_FIELDS: { key: ImportField; label: string; aliases: string[] }[] = [
-  { key: 'bnp', label: 'BNP Number', aliases: ['bnp', 'bnp number', 'bnp #', 'bnp no', 'proposal', 'proposal number'] },
+  { key: 'bpNumber', label: 'B&P Number', aliases: ['b p', 'b p number', 'b p #', 'b p no', 'bp', 'bp number', 'bp #', 'bnp', 'bnp number', 'bnp #', 'proposal', 'proposal number'] },
   { key: 'category', label: 'Proposal Category', aliases: ['category', 'proposal category', 'type'] },
   { key: 'assignee', label: 'Assigned To', aliases: ['assigned to', 'assignee', 'owner', 'analyst', 'assigned'] },
   { key: 'kickoff', label: 'Kickoff Date', aliases: ['kickoff', 'kickoff date', 'kick off date', 'start date', 'received'] },
@@ -93,9 +93,9 @@ export interface ImportCandidate {
   proposal: Proposal;
   errors: string[];
   warnings: string[];
-  /** Existing record with the same BNP and kickoff date. */
+  /** Existing record with the same B&P and kickoff date. */
   duplicateOf: string | null;
-  /** Existing records with the same BNP (refresh signal). */
+  /** Existing records with the same B&P (refresh signal). */
   sameBnp: number;
   refreshHint: boolean;
   include: boolean;
@@ -134,8 +134,8 @@ export function buildCandidates(opts: {
     };
     const errors: string[] = [];
     const warnings: string[] = [];
-    const bnp = get('bnp');
-    if (!bnp) errors.push('Missing BNP number');
+    const bpNumber = get('bpNumber');
+    if (!bpNumber) errors.push('Missing B&P number');
     const catRaw = get('category');
     const cat = catRaw ? findCat(catRaw) : categories.find((c) => c.id === opts.defaultCategory);
     if (!cat) errors.push(`Unknown category “${catRaw}”`);
@@ -187,24 +187,24 @@ export function buildCandidates(opts: {
     const explicitRefresh = ['yes', 'y', 'true', '1', 'refresh'].includes(refreshCol) || tagIds.includes('tag-refresh');
     const refreshHint = !explicitRefresh && /refresh/i.test(notesText);
 
-    const sameBnp = bnp ? existing.filter((p) => p.bnp.toLowerCase() === bnp.toLowerCase()) : [];
-    // Same BNP *and* same kickoff date = duplicate. A repeated BNP alone may be a refresh.
+    const sameBnp = bpNumber ? existing.filter((p) => p.bpNumber.toLowerCase() === bpNumber.toLowerCase()) : [];
+    // Same B&P *and* same kickoff date = duplicate. A repeated B&P alone may be a refresh.
     const dup = kickoff ? sameBnp.find((p) => p.kickoffDate === kickoff) ?? null : null;
-    if (dup) warnings.push('Matches an existing record (same BNP and kickoff) — skipped by default');
-    else if (sameBnp.length) warnings.push(`BNP already exists (${sameBnp.length} record${sameBnp.length > 1 ? 's' : ''}) — imported as a separate record`);
-    const fileKey = `${bnp.toLowerCase()}|${kickoff}`;
+    if (dup) warnings.push('Matches an existing record (same B&P and kickoff) — skipped by default');
+    else if (sameBnp.length) warnings.push(`B&P already exists (${sameBnp.length} record${sameBnp.length > 1 ? 's' : ''}) — imported as a separate record`);
+    const fileKey = `${bpNumber.toLowerCase()}|${kickoff}`;
     let inFileDup = false;
-    if (bnp && kickoff && seenInFile.has(fileKey)) {
+    if (bpNumber && kickoff && seenInFile.has(fileKey)) {
       inFileDup = true;
-      warnings.push(`Same BNP and kickoff as file row ${seenInFile.get(fileKey)} — skipped by default`);
-    } else if (bnp && kickoff) seenInFile.set(fileKey, i + 2);
+      warnings.push(`Same B&P and kickoff as file row ${seenInFile.get(fileKey)} — skipped by default`);
+    } else if (bpNumber && kickoff) seenInFile.set(fileKey, i + 2);
     if (refreshHint) warnings.push('Notes mention “refresh” — confirm whether this is a refresh');
 
     const isCompleted = !!completed;
     const id = opts.makeId();
     const proposal: Proposal = {
       id,
-      bnp,
+      bpNumber,
       category: cat?.id ?? opts.defaultCategory,
       assigneeId: emp?.id ?? '',
       order: 0,

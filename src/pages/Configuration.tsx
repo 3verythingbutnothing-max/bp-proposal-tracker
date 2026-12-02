@@ -648,9 +648,9 @@ function DataSection() {
   const edited = data.proposals.filter((p) => p.source === 'seed' && p.activity.some((a) => a.at > data.meta.seededAt)).length;
 
   const exportAll = () => {
-    const head = ['Internal ID', 'BNP Number', 'Proposal Category', 'Assigned To', 'Status', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Completed By', 'Part Number', 'Line Items', 'Line Item Score', 'Commodity Groups', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Tags', 'Refresh', 'Original Internal ID', 'First Pass', 'Correction Reason', 'Delivery Exception', 'Source', 'Notes'];
+    const head = ['Internal ID', 'B&P Number', 'Proposal Category', 'Assigned To', 'Status', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Completed By', 'Part Number', 'Line Items', 'Line Item Score', 'Commodity Groups', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Tags', 'Refresh', 'Original Internal ID', 'First Pass', 'Correction Reason', 'Delivery Exception', 'Source', 'Notes'];
     const rows = data.proposals.map((p) => [
-      p.id, p.bnp, L.catById.get(p.category)?.name, L.empById.get(p.assigneeId)?.displayName, p.status, p.kickoffDate, p.planningStartDate, p.dueDate, p.completedDate,
+      p.id, p.bpNumber, L.catById.get(p.category)?.name, L.empById.get(p.assigneeId)?.displayName, p.status, p.kickoffDate, p.planningStartDate, p.dueDate, p.completedDate,
       p.completedBy ? L.empById.get(p.completedBy)?.displayName : '', p.partNumber, p.complexity.lineItemCount, p.complexity.scores.lineItems, p.complexity.commodityGroupCount,
       p.complexity.scores.commodity, p.complexity.scores.supplier, p.complexity.scores.obsolescence, p.complexity.scores.otherEng, p.complexity.rangeBoms,
       p.tagIds.map((t) => L.tagById.get(t)?.name).join('; '), p.isRefresh ? 'Yes' : 'No', p.originalId, p.firstPass.status, p.firstPass.reason, p.deliveryException?.reason, p.source,

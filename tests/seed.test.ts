@@ -39,7 +39,7 @@ describe('synthetic dataset', () => {
       if (p.isRefresh) {
         expect(p.originalId && ids.has(p.originalId)).toBeTruthy();
         const orig = data.proposals.find((o) => o.id === p.originalId)!;
-        expect(orig.bnp).toBe(p.bnp);
+        expect(orig.bpNumber).toBe(p.bpNumber);
         expect(orig.completedDate! < p.kickoffDate!).toBe(true);
         expect(p.tagIds).toContain('tag-refresh');
       } else {

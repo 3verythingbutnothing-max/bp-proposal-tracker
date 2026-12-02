@@ -26,7 +26,7 @@ let n = 0;
 function mk(over: Partial<Proposal>): Proposal {
   n++;
   return {
-    id: `t-${n}`, bnp: `BNP-T-${n}`, category: 'spares', assigneeId: 'emp-emily', order: 0, status: 'completed',
+    id: `t-${n}`, bpNumber: `B&P-T-${n}`, category: 'spares', assigneeId: 'emp-emily', order: 0, status: 'completed',
     kickoffDate: '2026-11-02', planningStartDate: null, dueDate: '2026-11-10', completedDate: '2026-11-09',
     completedBy: 'emp-emily', partNumber: '', tagIds: [], isRefresh: false, originalId: null,
     complexity: emptyComplexity(), complexitySnapshot: null, firstPass: { status: 'accurate' }, deliveryException: null,

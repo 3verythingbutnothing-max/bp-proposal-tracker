@@ -43,7 +43,7 @@ export function Board() {
     const s = filters.search.trim().toLowerCase();
     return (r: Row) => {
       const p = r.p;
-      if (s && !(p.bnp.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))) return false;
+      if (s && !(p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))) return false;
       if (filters.categoryIds.length && !filters.categoryIds.includes(p.category)) return false;
       if (filters.tagIds.length && !filters.tagIds.some((t) => p.tagIds.includes(t))) return false;
       if (filters.tiers.length && !filters.tiers.includes(r.complexity.tier ?? 'none')) return false;
@@ -74,7 +74,7 @@ export function Board() {
         <div className="page-actions">
           <div className="search-box">
             <IconSearch size={17} />
-            <input value={filters.search} onChange={(e) => setF({ search: e.target.value })} placeholder="Search BNP, part number, notes" aria-label="Search the board" />
+            <input value={filters.search} onChange={(e) => setF({ search: e.target.value })} placeholder="Search B&P, part number, notes" aria-label="Search the board" />
             {filters.search && (
               <button type="button" className="icon-btn icon-btn-sm" onClick={() => setF({ search: '' })} aria-label="Clear search">
                 <IconX size={14} />
@@ -234,7 +234,7 @@ function Bucket({
     const prev = store.get(id);
     store.moveProposal(id, employee.id, target);
     if (prev && prev.assigneeId !== employee.id) {
-      toast(`${prev.bnp} reassigned to ${employee.displayName}`, { action: { label: 'Undo', run: () => store.undo() } });
+      toast(`${prev.bpNumber} reassigned to ${employee.displayName}`, { action: { label: 'Undo', run: () => store.undo() } });
     }
   };
 
@@ -378,11 +378,11 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
         }
       }}
       tabIndex={0}
-      aria-label={`${p.bnp}, ${cat?.name}, ${p.status === 'completed' ? `completed ${fmtDate(p.completedDate)}` : `due ${fmtDate(p.dueDate)}`}`}
+      aria-label={`${p.bpNumber}, ${cat?.name}, ${p.status === 'completed' ? `completed ${fmtDate(p.completedDate)}` : `due ${fmtDate(p.dueDate)}`}`}
     >
       <div className="card-top">
-        <CompleteCheck checked={done || completing} onChange={onCheck} label={done ? `Reopen ${p.bnp}` : `Complete ${p.bnp}`} />
-        <span className="card-bnp mono">{p.bnp}</span>
+        <CompleteCheck checked={done || completing} onChange={onCheck} label={done ? `Reopen ${p.bpNumber}` : `Complete ${p.bpNumber}`} />
+        <span className="card-bp mono">{p.bpNumber}</span>
         {p.isRefresh && (
           <span className="card-icon refresh" data-tip="Refresh">
             <IconRefresh size={15} />

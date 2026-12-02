@@ -89,7 +89,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
                     .map((r) => (
                       <li key={r.p.id}>
                         <button type="button" className="link-btn mono" onClick={() => openProposal(r.p.id)}>
-                          {r.p.bnp}
+                          {r.p.bpNumber}
                         </button>
                         <span>{r.p.deliveryException?.reason}</span>
                         <span className="muted">due {fmtDate(r.p.dueDate)} · done {fmtDate(r.p.completedDate)}</span>
@@ -163,7 +163,7 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
   const [which, setWhich] = useState<'completed' | 'active'>('completed');
   const [q, setQ] = useState('');
   const list = (which === 'completed' ? done : active)
-    .filter((r) => !q || r.p.bnp.toLowerCase().includes(q.toLowerCase()) || r.p.partNumber.toLowerCase().includes(q.toLowerCase()))
+    .filter((r) => !q || r.p.bpNumber.toLowerCase().includes(q.toLowerCase()) || r.p.partNumber.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => (b.p.completedDate ?? b.p.dueDate ?? '').localeCompare(a.p.completedDate ?? a.p.dueDate ?? ''));
   return (
     <>
@@ -171,14 +171,14 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
         <Segmented size="sm" label="History type" value={which} onChange={setWhich} options={[{ value: 'completed', label: `Completed in period (${done.length})` }, { value: 'active', label: `Active now (${active.length})` }]} />
         <div className="search-box">
           <IconSearch size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by BNP or part" aria-label="Filter history" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by B&P or part" aria-label="Filter history" />
         </div>
       </div>
       <div className="table-scroll max-h">
         <table className="records-table">
           <thead>
             <tr>
-              <th>BNP</th>
+              <th>B&P</th>
               <th>Category</th>
               <th>Kickoff</th>
               <th>Due</th>
@@ -193,7 +193,7 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
             {list.map((r) => (
               <tr key={r.p.id} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
                 <td className="mono strong">
-                  {r.p.bnp}
+                  {r.p.bpNumber}
                   {r.p.isRefresh && <IconRefresh size={13} className="inline-icon" />}
                 </td>
                 <td><CategoryChip category={L.catById.get(r.p.category)} compact /></td>

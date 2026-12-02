@@ -14,10 +14,10 @@ import type { Activity, AppData, CategoryId, ComplexityInputs, ISODate, Note, Pr
 
 /**
  * Deterministic synthetic data generator. Same seed + same anchor date → identical dataset.
- * All BNP numbers, part numbers, notes and outcomes are fictional.
+ * All B&P numbers, part numbers, notes and outcomes are fictional.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const DEFAULT_SEED = 20261202;
 
 function mulberry32(seed: number) {
@@ -127,7 +127,7 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
   const proposals: Proposal[] = [];
   const startDate = addDays(anchor, -410);
   let seq = 0;
-  let bnpSeq = 310;
+  let bpSeq = 310;
   const completedPool: Proposal[] = [];
 
   // Walk week by week, generating a varying number of kickoffs per week.
@@ -197,7 +197,7 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
 
       const p: Proposal = {
         id,
-        bnp: original ? original.bnp : `BNP-${kickoff.slice(2, 4)}-${String(bnpSeq++).padStart(4, '0')}`,
+        bpNumber: original ? original.bpNumber : `B&P-${kickoff.slice(2, 4)}-${String(bpSeq++).padStart(4, '0')}`,
         category,
         assigneeId,
         order: 0,
@@ -248,7 +248,7 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
       p.tagIds = [...t];
 
       const activity: Activity[] = [
-        { id: `${id}-a1`, at: p.createdAt, actor: employees.find((e) => e.id === assigneeId)!.displayName, type: 'created', summary: isRefresh ? `Refresh created from ${p.bnp}` : 'Proposal created' },
+        { id: `${id}-a1`, at: p.createdAt, actor: employees.find((e) => e.id === assigneeId)!.displayName, type: 'created', summary: isRefresh ? `Refresh created from ${p.bpNumber}` : 'Proposal created' },
       ];
 
       if (completed) {

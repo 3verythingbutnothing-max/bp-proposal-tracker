@@ -155,7 +155,7 @@ export function Overview() {
             <li key={a.id}>
               <button type="button" className="activity-row" onClick={() => openProposal(r.p.id)}>
                 <Avatar employee={L.empById.get(r.p.assigneeId)} size={26} />
-                <span className="mono strong">{r.p.bnp}</span>
+                <span className="mono strong">{r.p.bpNumber}</span>
                 <span className="activity-text">{a.summary}</span>
                 <span className="muted activity-when">{fmtDateTime(a.at)}</span>
               </button>
@@ -204,7 +204,7 @@ function ListPanel({ title, count, rows, empty, right, more, tone }: { title: st
                 <Avatar employee={L.empById.get(r.p.assigneeId)} size={24} />
                 <span className="mini-main">
                   <span className="mono strong">
-                    {r.p.bnp}
+                    {r.p.bpNumber}
                     {r.p.isRefresh && <IconRefresh size={12} className="inline-icon" />}
                     {r.overdue && tone !== 'bad' && <IconAlert size={12} className="inline-icon text-bad" />}
                   </span>
