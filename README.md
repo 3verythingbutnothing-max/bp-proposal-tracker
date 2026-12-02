@@ -43,7 +43,7 @@ Requires Node 20 or later. The first load generates the deterministic synthetic 
 
 ## Hosting and updates
 
-`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. To update the hosted demo, commit to `main` and push; the workflow redeploys automatically.
+`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. To update the hosted demo, commit to `main` and push; the workflow redeploys automatically. If a push does not start a run, deploy manually from the repository's **Actions → Test, build and deploy to GitHub Pages → Run workflow**, or run `gh workflow run deploy.yml`.
 
 The site uses relative asset paths and hash routes, so it works under `/<repo>/` and survives page refreshes.
 
