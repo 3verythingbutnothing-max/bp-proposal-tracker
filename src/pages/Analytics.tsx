@@ -1,0 +1,167 @@
+import { useEffect, useMemo } from 'react';
+import { dataYears, makePeriod, type Filters, type Period } from '../domain/analytics';
+import { MONTHS_SHORT } from '../domain/dates';
+import type { TierCode } from '../domain/types';
+import { useLookups } from '../state/hooks';
+import { useData, useRows, useToday } from '../state/store';
+import { navigate, setUI, useUI, type AnalyticsState } from '../state/ui';
+import { IconChevronLeft, IconChevronRight } from '../ui/icons';
+import { MultiSelect, Segmented, cx } from '../ui/primitives';
+import { periodLabel } from './analytics/shared';
+import { TeamAnalytics } from './analytics/TeamAnalytics';
+import { IndividualAnalytics } from './analytics/IndividualAnalytics';
+
+export interface AnalyticsScope {
+  period: Period;
+  filters: Filters;
+  dims: Omit<Filters, 'start' | 'end'>;
+  year: number;
+  today: string;
+}
+
+export function Analytics() {
+  const L = useLookups();
+  const rows = useRows();
+  const settings = useData((d) => d.settings);
+  const route = useUI((s) => s.route);
+  const st = useUI((s) => s.analytics);
+  const today = useToday();
+  const view = route.query.get('view') === 'individual' ? 'individual' : 'team';
+
+  // Initialise once per session from Configuration defaults; afterwards the selection persists.
+  useEffect(() => {
+    if (!st) {
+      const init: AnalyticsState = {
+        kind: settings.defaultPeriod,
+        year: Number(today.slice(0, 4)),
+        month: Number(today.slice(5, 7)),
+        customStart: `${today.slice(0, 4)}-01-01`,
+        customEnd: today,
+        employeeIds: [],
+        categoryIds: [],
+        tiers: [],
+        refresh: settings.refreshDefault,
+        individualId: route.query.get('employee') ?? null,
+      };
+      setUI({ analytics: init });
+    } else if (route.query.get('employee') && route.query.get('employee') !== st.individualId) {
+      setUI({ analytics: { ...st, individualId: route.query.get('employee') } });
+    }
+  }, [st, settings, today, route.query]);
+
+  const focus = route.query.get('focus');
+  useEffect(() => {
+    if (!focus || !st) return;
+    const t = setTimeout(() => document.getElementById(`sec-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    return () => clearTimeout(t);
+  }, [focus, st]);
+
+  const years = useMemo(() => dataYears(rows, today), [rows, today]);
+
+  if (!st) return null;
+  const set = (patch: Partial<AnalyticsState>) => setUI({ analytics: { ...st, ...patch } });
+  const period = makePeriod(st.kind, st.year, st.month, today, { start: st.customStart, end: st.customEnd });
+  const dims = { employeeIds: view === 'team' ? st.employeeIds : [], categoryIds: st.categoryIds, tiers: st.tiers, refresh: st.refresh };
+  const scope: AnalyticsScope = { period, filters: { ...dims, start: period.start, end: period.end }, dims, year: st.year, today };
+  const todayKey = today.slice(0, 7);
+  const isFutureMonth = (m: number) => `${st.year}-${String(m).padStart(2, '0')}` > todayKey;
+  const filtered = st.employeeIds.length + st.categoryIds.length + st.tiers.length > 0 || st.refresh !== 'all';
+
+  return (
+    <div className="page page-analytics">
+      <div className="page-head">
+        <h1>Analytics</h1>
+        <nav className="subtabs subtabs-inline" aria-label="Analytics views">
+          <a href="#/analytics?view=team" className={cx('subtab', view === 'team' && 'is-active')} aria-current={view === 'team' ? 'page' : undefined}>
+            Team
+          </a>
+          <a href="#/analytics?view=individual" className={cx('subtab', view === 'individual' && 'is-active')} aria-current={view === 'individual' ? 'page' : undefined}>
+            Individual
+          </a>
+        </nav>
+      </div>
+
+      <div className="period-bar">
+        <div className="year-picker">
+          <button type="button" className="icon-btn" aria-label="Previous year" disabled={st.year <= years[0]} onClick={() => set({ year: st.year - 1 })}>
+            <IconChevronLeft />
+          </button>
+          <span className="year-value">{st.year}</span>
+          <button type="button" className="icon-btn" aria-label="Next year" disabled={st.year >= years[years.length - 1]} onClick={() => set({ year: st.year + 1 })}>
+            <IconChevronRight />
+          </button>
+        </div>
+        <div className="month-strip" role="radiogroup" aria-label="Reporting period">
+          {MONTHS_SHORT.map((m, i) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={st.kind === 'month' && st.month === i + 1}
+              className={cx('month', st.kind === 'month' && st.month === i + 1 && 'is-on', isFutureMonth(i + 1) && 'is-future')}
+              onClick={() => set({ kind: 'month', month: i + 1 })}
+              title={isFutureMonth(i + 1) ? 'Future period — no data yet' : undefined}
+            >
+              {m}
+            </button>
+          ))}
+          <span className="month-sep" />
+          <button type="button" role="radio" aria-checked={st.kind === 'ytd'} className={cx('month', 'month-wide', st.kind === 'ytd' && 'is-on')} onClick={() => set({ kind: 'ytd' })}>
+            YTD
+          </button>
+          <button type="button" role="radio" aria-checked={st.kind === 'year'} className={cx('month', 'month-wide', st.kind === 'year' && 'is-on')} onClick={() => set({ kind: 'year' })}>
+            Full year
+          </button>
+          <button type="button" role="radio" aria-checked={st.kind === 'custom'} className={cx('month', 'month-wide', st.kind === 'custom' && 'is-on')} onClick={() => set({ kind: 'custom' })}>
+            Custom
+          </button>
+        </div>
+        {st.kind === 'custom' && (
+          <div className="custom-range">
+            <input type="date" className="input input-sm" value={st.customStart} max={st.customEnd} onChange={(e) => e.target.value && set({ customStart: e.target.value })} aria-label="Custom range start" />
+            <span>to</span>
+            <input type="date" className="input input-sm" value={st.customEnd} min={st.customStart} onChange={(e) => e.target.value && set({ customEnd: e.target.value })} aria-label="Custom range end" />
+          </div>
+        )}
+      </div>
+      <div className="filter-bar analytics-filters">
+        <div className="period-label" aria-live="polite">
+          {periodLabel(period)}
+        </div>
+        <span className="filter-spacer" />
+        {view === 'team' && (
+          <MultiSelect label="Employee" options={L.employees.map((e) => ({ value: e.id, label: e.displayName + (e.active ? '' : ' (archived)'), color: e.color }))} value={st.employeeIds} onChange={(v) => set({ employeeIds: v })} />
+        )}
+        <MultiSelect label="Category" options={L.categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))} value={st.categoryIds} onChange={(v) => set({ categoryIds: v })} />
+        <MultiSelect label="Tier" options={L.config.tiers.map((t) => ({ value: t.code as TierCode, label: `${t.code} ${t.label}`, color: t.color }))} value={st.tiers} onChange={(v) => set({ tiers: v })} />
+        <Segmented
+          size="sm"
+          label="Originals or refreshes"
+          value={st.refresh}
+          onChange={(v) => set({ refresh: v })}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'original', label: 'Originals' },
+            { value: 'refresh', label: 'Refreshes' },
+          ]}
+        />
+        {(filtered || st.kind !== settings.defaultPeriod) && (
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => set({ employeeIds: [], categoryIds: [], tiers: [], refresh: 'all', kind: settings.defaultPeriod, year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) })}
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <div className="analytics-body" key={view}>
+        {view === 'team' ? (
+          <TeamAnalytics scope={scope} onEmployee={(id) => navigate('analytics', { view: 'individual', employee: id })} />
+        ) : (
+          <IndividualAnalytics scope={scope} employeeId={st.individualId ?? L.activeEmployees[0]?.id ?? L.employees[0]?.id} onSelect={(id) => set({ individualId: id })} />
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,616 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { diffDays, fmtDate, fmtDateTime, isValidISO, relativeDays } from '../domain/dates';
+import { CORRECTION_REASONS, EXCEPTION_REASONS, TAG_SWATCH } from './uiConstants';
+import { computeComplexity } from '../domain/scoring';
+import type { CategoryId, ComplexityInputs, Proposal } from '../domain/types';
+import { useLookups } from '../state/hooks';
+import { store, useData, useRows } from '../state/store';
+import { closeProposal, openProposal, setUI, toast } from '../state/ui';
+import { toggleComplete, undoable } from './actions';
+import { ComplexityScorer } from './ComplexityScorer';
+import {
+  IconCheck,
+  IconCopy,
+  IconDots,
+  IconEdit,
+  IconLink,
+  IconPin,
+  IconRefresh,
+  IconTrash,
+  IconX,
+} from './icons';
+import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, TierBadge, cx, usePopover } from './primitives';
+import { TagPicker } from './TagPicker';
+
+type Tab = 'details' | 'complexity' | 'performance' | 'notes' | 'activity';
+
+export function ProposalDrawer({ id }: { id: string | null }) {
+  const proposal = useData((d) => (id ? d.proposals.find((p) => p.id === id) : undefined));
+  const [tab, setTab] = useState<Tab>('details');
+  const lastId = useRef<string | null>(null);
+  useEffect(() => {
+    if (id && id !== lastId.current) {
+      setTab('details');
+      lastId.current = id;
+    }
+  }, [id]);
+  // Keep rendering the last proposal while the drawer animates closed.
+  const [shown, setShown] = useState<Proposal | undefined>(proposal);
+  useEffect(() => {
+    if (proposal) setShown(proposal);
+  }, [proposal]);
+  const p = proposal ?? shown;
+  return (
+    <Drawer open={!!id && !!proposal} onClose={closeProposal} label={p ? `Proposal ${p.bnp}` : 'Proposal'} width={720}>
+      {p && <DrawerBody p={p} tab={tab} setTab={setTab} />}
+    </Drawer>
+  );
+}
+
+function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab) => void }) {
+  const L = useLookups();
+  const rows = useRows();
+  const row = rows.find((r) => r.p.id === p.id);
+  const cat = L.catById.get(p.category);
+  const today = new Date().toISOString().slice(0, 10);
+  const more = usePopover();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const original = p.originalId ? store.get(p.originalId) : undefined;
+  const allProposals = useData((d) => d.proposals);
+  const refreshes = useMemo(() => allProposals.filter((x) => x.originalId === p.id), [allProposals, p.id]);
+
+  return (
+    <div className="drawer-inner">
+      <header className="drawer-head">
+        <div className="drawer-title-row">
+          <div className="drawer-id">
+            <h2 className="mono">{p.bnp}</h2>
+            <div className="drawer-chips">
+              <CategoryChip category={cat} />
+              <span className={cx('status-pill', p.status === 'completed' ? 'is-done' : row?.overdue ? 'is-overdue' : 'is-active')}>
+                {p.status === 'completed' ? `Completed ${fmtDate(p.completedDate, true)}` : row?.overdue ? `Overdue · due ${fmtDate(p.dueDate)}` : p.dueDate ? `Due ${fmtDate(p.dueDate)} · ${relativeDays(p.dueDate, today)}` : 'No due date'}
+              </span>
+              {p.isRefresh && (
+                <span className="mini-flag">
+                  <IconRefresh size={13} /> Refresh
+                </span>
+              )}
+              <TierBadge tier={row?.complexity.tier ?? null} tiers={L.config.tiers} showLabel incomplete />
+            </div>
+          </div>
+          <div className="drawer-actions">
+            <Button variant={p.status === 'completed' ? 'secondary' : 'primary'} icon={p.status === 'completed' ? <IconRefresh size={16} /> : <IconCheck size={16} />} onClick={() => toggleComplete(p.id)}>
+              {p.status === 'completed' ? 'Reopen' : 'Complete'}
+            </Button>
+            <IconButton label="More actions" onClick={more.toggle}>
+              <IconDots />
+            </IconButton>
+            <Popover anchor={more.anchor} open={more.open} onClose={more.close} align="end" width={230}>
+              <div className="menu">
+                <button type="button" className="menu-item" disabled={p.status !== 'completed'} onClick={() => { more.close(); setUI({ refreshFrom: p.id }); }}>
+                  <IconRefresh size={16} /> Create refresh
+                </button>
+                <button type="button" className="menu-item" onClick={() => { more.close(); void navigator.clipboard?.writeText(p.bnp); toast('BNP number copied'); }}>
+                  <IconCopy size={16} /> Copy BNP number
+                </button>
+                <button type="button" className="menu-item danger" onClick={() => { more.close(); setConfirmDelete(true); }}>
+                  <IconTrash size={16} /> Delete proposal
+                </button>
+              </div>
+            </Popover>
+            <IconButton label="Close (Esc)" onClick={closeProposal}>
+              <IconX />
+            </IconButton>
+          </div>
+        </div>
+        {(original || refreshes.length > 0) && (
+          <div className="link-row">
+            <IconLink size={15} />
+            {original && (
+              <button type="button" className="link-btn" onClick={() => openProposal(original.id)}>
+                Refresh of {original.bnp} (completed {fmtDate(original.completedDate, true)})
+              </button>
+            )}
+            {refreshes.map((r) => (
+              <button key={r.id} type="button" className="link-btn" onClick={() => openProposal(r.id)}>
+                Refresh kicked off {fmtDate(r.kickoffDate, true)} ({r.status})
+              </button>
+            ))}
+          </div>
+        )}
+        <nav className="drawer-tabs" role="tablist" aria-label="Proposal sections">
+          {(
+            [
+              ['details', 'Details'],
+              ['complexity', 'Complexity'],
+              ['performance', 'Performance'],
+              ['notes', `Notes${p.notes.length ? ` · ${p.notes.length}` : ''}`],
+              ['activity', 'Activity'],
+            ] as [Tab, string][]
+          ).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={cx('drawer-tab', tab === k && 'is-on')} onClick={() => setTab(k)}>
+              {l}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <div className="drawer-content" key={tab}>
+        {tab === 'details' && <DetailsTab p={p} goNotes={() => setTab('notes')} />}
+        {tab === 'complexity' && <ComplexityTab p={p} />}
+        {tab === 'performance' && <PerformanceTab p={p} />}
+        {tab === 'notes' && <NotesTab p={p} />}
+        {tab === 'activity' && <ActivityTab p={p} />}
+      </div>
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title={`Delete ${p.bnp}?`}
+        width={460}
+        footer={
+          <>
+            <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirmDelete(false);
+                closeProposal();
+                store.deleteProposal(p.id);
+                undoable(`${p.bnp} deleted`);
+              }}
+            >
+              Delete proposal
+            </Button>
+          </>
+        }
+      >
+        <p className="prose">This removes the proposal, its notes and activity from this browser’s demonstration data. You can undo immediately afterwards.</p>
+      </Modal>
+    </div>
+  );
+}
+
+/* ───────────── Details ───────────── */
+
+function TextCommit({ value, onCommit, mono, placeholder, label }: { value: string; onCommit: (v: string) => void; mono?: boolean; placeholder?: string; label: string }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <input
+      className={cx('input', mono && 'mono')}
+      value={v}
+      placeholder={placeholder}
+      aria-label={label}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v.trim() !== value && onCommit(v.trim())}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') {
+          setV(value);
+        }
+      }}
+    />
+  );
+}
+
+export function DateInput({ value, onChange, label, min }: { value: string | null; onChange: (v: string | null) => void; label: string; min?: string | null }) {
+  return <input type="date" className="input" value={value ?? ''} min={min ?? undefined} aria-label={label} onChange={(e) => onChange(isValidISO(e.target.value) ? e.target.value : null)} />;
+}
+
+function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
+  const L = useLookups();
+  const cat = L.catById.get(p.category);
+  const up = (patch: Partial<Proposal>) => store.updateProposal(p.id, patch);
+  const latest = [...p.notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at.localeCompare(a.at))[0];
+  const dateWarn = p.kickoffDate && p.dueDate && p.dueDate < p.kickoffDate ? 'Due date is before kickoff.' : p.completedDate && p.kickoffDate && p.completedDate < p.kickoffDate ? 'Completion date is before kickoff.' : null;
+  return (
+    <div className="stack-lg">
+      <div className="form-grid">
+        <Field label="BNP number" required>
+          <TextCommit value={p.bnp} mono label="BNP number" onCommit={(v) => v && up({ bnp: v })} />
+        </Field>
+        <Field label="Part number">
+          <TextCommit value={p.partNumber} mono label="Part number" placeholder="Add part number" onCommit={(v) => up({ partNumber: v })} />
+        </Field>
+        <Field label="Proposal category">
+          <select className="input" value={p.category} onChange={(e) => up({ category: e.target.value as CategoryId })}>
+            {L.categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Assigned to">
+          <div className="select-with-avatar">
+            <Avatar employee={L.empById.get(p.assigneeId)} size={24} />
+            <select className="input" value={p.assigneeId} onChange={(e) => up({ assigneeId: e.target.value })}>
+              {L.employees
+                .filter((e) => e.active || e.id === p.assigneeId)
+                .map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.displayName}
+                    {!e.active ? ' (archived)' : ''}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </Field>
+        <Field label="Kickoff date">
+          <DateInput value={p.kickoffDate} label="Kickoff date" onChange={(v) => up({ kickoffDate: v })} />
+        </Field>
+        {cat?.usesPlanningStart && (
+          <Field label="Planning start date" hint="Date Planning released the proposal to the team">
+            <DateInput value={p.planningStartDate} label="Planning start date" onChange={(v) => up({ planningStartDate: v })} />
+          </Field>
+        )}
+        <Field label="Due date">
+          <DateInput value={p.dueDate} label="Due date" onChange={(v) => up({ dueDate: v })} />
+        </Field>
+        {p.status === 'completed' && (
+          <Field label="Date completed">
+            <DateInput value={p.completedDate} label="Date completed" onChange={(v) => v && up({ completedDate: v })} />
+          </Field>
+        )}
+      </div>
+      {dateWarn && <div className="inline-warn">{dateWarn}</div>}
+      <Field label="Tags">
+        <TagPicker tags={L.tags} value={p.tagIds} onChange={(tagIds) => up({ tagIds })} onCreate={(name) => store.addTag(name, TAG_SWATCH)} />
+      </Field>
+      <div className="refresh-box">
+        <label className="toggle">
+          <input type="checkbox" checked={p.isRefresh} onChange={(e) => up({ isRefresh: e.target.checked })} />
+          <span className="toggle-track" aria-hidden="true">
+            <span className="toggle-thumb" />
+          </span>
+          <span>Refresh</span>
+        </label>
+        <span className="muted">Keeps the Refresh tag in sync.</span>
+        {p.isRefresh && (
+          <OriginalPicker p={p} />
+        )}
+      </div>
+      <section className="note-preview">
+        <div className="section-row">
+          <h3>Latest note</h3>
+          <button type="button" className="link-btn" onClick={goNotes}>
+            {p.notes.length ? `All notes (${p.notes.length})` : 'Add a note'}
+          </button>
+        </div>
+        {latest ? (
+          <div className="note-card">
+            <div className="note-meta">
+              {latest.pinned && <IconPin size={14} />}
+              <b>{latest.author}</b> · {fmtDateTime(latest.at)}
+            </div>
+            <p>{latest.text}</p>
+          </div>
+        ) : (
+          <QuickNote id={p.id} />
+        )}
+      </section>
+    </div>
+  );
+}
+
+function OriginalPicker({ p }: { p: Proposal }) {
+  const all = useData((d) => d.proposals);
+  const candidates = useMemo(() => all.filter((x) => x.bnp === p.bnp && x.id !== p.id && x.status === 'completed'), [all, p.bnp, p.id]);
+  if (!candidates.length) return <span className="muted">No completed proposal with this BNP to link.</span>;
+  return (
+    <label className="inline-field">
+      <span>Original</span>
+      <select className="input input-sm" value={p.originalId ?? ''} onChange={(e) => store.updateProposal(p.id, { originalId: e.target.value || null })}>
+        <option value="">Not linked</option>
+        {candidates.map((c) => (
+          <option key={c.id} value={c.id}>
+            Completed {fmtDate(c.completedDate, true)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function QuickNote({ id }: { id: string }) {
+  const [t, setT] = useState('');
+  return (
+    <div className="note-composer">
+      <textarea className="input" rows={2} placeholder="Add a status note for teammates…" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          store.addNote(id, t);
+          setT('');
+        }
+      }} />
+      <Button size="sm" variant="primary" disabled={!t.trim()} onClick={() => { store.addNote(id, t); setT(''); }}>
+        Add note
+      </Button>
+    </div>
+  );
+}
+
+/* ───────────── Complexity ───────────── */
+
+function ComplexityTab({ p }: { p: Proposal }) {
+  const L = useLookups();
+  const versions = useData((d) => d.scoringVersions);
+  const cat = L.catById.get(p.category);
+  const [draft, setDraft] = useState<ComplexityInputs>(p.complexity);
+  const [unlocked, setUnlocked] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => setDraft(p.complexity), [p.complexity]);
+  const completed = p.status === 'completed';
+  const snap = p.complexitySnapshot;
+  const snapConfig = snap ? versions.find((v) => v.version === snap.configVersion) ?? L.config : L.config;
+  const live = useMemo(() => computeComplexity(p.complexity, L.config, cat), [p.complexity, L.config, cat]);
+  const commit = (next: ComplexityInputs) => {
+    setDraft(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      store.updateProposal(p.id, { complexity: next }, { undo: `Score ${p.bnp}` });
+      if (completed) store.recalculateComplexity(p.id);
+    }, 450);
+  };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const readOnly = completed && !unlocked;
+  return (
+    <div className="stack-lg">
+      {completed && (
+        <div className="snapshot-box">
+          {snap ? (
+            <div>
+              <b>Finalised at completion</b> under scoring v{snap.configVersion}: {snap.final.toFixed(2).replace(/\.00$/, '')} → {snap.rounded} ({snap.tier}).
+              {snap.configVersion !== L.config.version && (
+                <span className="muted"> Current scoring v{L.config.version} would give {live.complete ? `${live.rounded} (${live.tier?.code})` : 'an incomplete assessment'}.</span>
+              )}
+            </div>
+          ) : (
+            <div>
+              <b>Completed without a full assessment.</b> Score every criterion and recalculate to include it in complexity analytics.
+            </div>
+          )}
+          <div className="snapshot-actions">
+            {!unlocked && (
+              <Button size="sm" icon={<IconEdit size={15} />} onClick={() => setUnlocked(true)}>
+                Edit scores
+              </Button>
+            )}
+            {(snap?.configVersion !== L.config.version || !snap) && (
+              <Button size="sm" onClick={() => { store.recalculateComplexity(p.id); toast(`Recalculated under scoring v${L.config.version}`); }}>
+                Recalculate with v{L.config.version}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      <ComplexityScorer inputs={draft} onChange={commit} config={readOnly && snap ? snapConfig : L.config} category={cat} readOnly={readOnly} />
+    </div>
+  );
+}
+
+/* ───────────── Performance ───────────── */
+
+function PerformanceTab({ p }: { p: Proposal }) {
+  const L = useLookups();
+  const rows = useRows();
+  const settings = useData((d) => d.settings);
+  const row = rows.find((r) => r.p.id === p.id);
+  const [excReason, setExcReason] = useState(p.deliveryException?.reason ?? EXCEPTION_REASONS[0]);
+  const [excNotes, setExcNotes] = useState(p.deliveryException?.notes ?? '');
+  const completed = p.status === 'completed';
+  const late = completed && row?.onTimeRaw === false;
+  const cat = L.catById.get(p.category);
+  const baselineName = cat?.leadTimeBaseline === 'planningStart' ? 'planning start' : 'kickoff';
+  return (
+    <div className="stack-lg">
+      <section className="perf-grid">
+        <div className="perf-cell">
+          <div className="perf-label">On-time delivery</div>
+          <div className={cx('perf-value', row?.onTimeAdjusted === true ? 'good' : row?.onTimeAdjusted === false ? 'bad' : '')}>
+            {!completed ? 'Pending' : row?.onTimeAdjusted == null ? 'No due date' : row.onTimeAdjusted ? 'On time' : 'Late'}
+          </div>
+          {completed && row?.onTimeRaw != null && (
+            <div className="perf-sub">
+              Raw: {row.onTimeRaw ? 'On time' : `Late by ${diffDays(p.dueDate!, p.completedDate!)}d`}
+              {row.viaException && ' · adjusted by exception'}
+            </div>
+          )}
+        </div>
+        <div className="perf-cell">
+          <div className="perf-label">Lead time</div>
+          <div className="perf-value">{row?.leadTime != null ? `${row.leadTime} ${settings.leadTimeUnit === 'business' ? 'business' : 'calendar'} days` : '—'}</div>
+          <div className="perf-sub">
+            {!completed ? 'Calculated at completion' : row?.leadTimeIssue === 'missingBaseline' ? `Missing ${baselineName} date — excluded` : row?.leadTimeIssue === 'invalidDates' ? 'Dates out of order — excluded' : `From ${baselineName} to completion`}
+          </div>
+        </div>
+        <div className="perf-cell">
+          <div className="perf-label">First-pass accuracy</div>
+          <div className={cx('perf-value', p.firstPass.status === 'accurate' ? 'good' : 'bad')}>{p.firstPass.status === 'accurate' ? 'Accurate' : 'Corrections required'}</div>
+          <div className="perf-sub">{completed ? 'Counts toward accuracy' : 'Counts once completed'}</div>
+        </div>
+      </section>
+
+      <section className="panel-lite">
+        <h3>First-pass accuracy</h3>
+        <Segmented
+          label="First-pass accuracy"
+          value={p.firstPass.status}
+          onChange={(v) => store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections', reason: p.firstPass.reason ?? CORRECTION_REASONS[0] })}
+          options={[
+            { value: 'accurate', label: 'First-pass accurate' },
+            { value: 'corrections', label: 'Corrections required' },
+          ]}
+        />
+        {p.firstPass.status === 'corrections' && (
+          <div className="form-grid">
+            <Field label="Correction reason">
+              <select className="input" value={p.firstPass.reason ?? ''} onChange={(e) => store.setFirstPass(p.id, { ...p.firstPass, reason: e.target.value })}>
+                {CORRECTION_REASONS.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Supporting notes">
+              <TextCommit value={p.firstPass.notes ?? ''} label="Correction notes" placeholder="Optional" onCommit={(v) => store.setFirstPass(p.id, { ...p.firstPass, notes: v })} />
+            </Field>
+          </div>
+        )}
+        <p className="muted small">A refresh is tracked separately and is not a first-pass accuracy failure.</p>
+      </section>
+
+      <section className="panel-lite">
+        <h3>Delivery exception</h3>
+        {p.deliveryException ? (
+          <div className="exception-card">
+            <div>
+              <b>{p.deliveryException.reason}</b>
+              <div className="muted small">
+                Recorded by {p.deliveryException.recordedBy} · {fmtDateTime(p.deliveryException.recordedAt)}
+              </div>
+              {p.deliveryException.notes && <p>{p.deliveryException.notes}</p>}
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => store.setException(p.id, null)}>
+              Remove
+            </Button>
+          </div>
+        ) : (
+          <>
+            <p className="muted small">
+              {late ? 'Completed after the due date. A documented exception counts it as on time in the adjusted KPI; the raw status is kept.' : completed ? 'Completed on time — no exception needed.' : 'Record an exception when a documented reason will move delivery past the due date.'}
+            </p>
+            <div className="form-grid">
+              <Field label="Reason">
+                <select className="input" value={excReason} onChange={(e) => setExcReason(e.target.value)}>
+                  {EXCEPTION_REASONS.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Supporting notes">
+                <input className="input" value={excNotes} onChange={(e) => setExcNotes(e.target.value)} placeholder="Optional" />
+              </Field>
+            </div>
+            <div>
+              <Button size="sm" variant={late ? 'primary' : 'secondary'} onClick={() => store.setException(p.id, { reason: excReason, notes: excNotes.trim() || undefined })}>
+                Record exception
+              </Button>
+            </div>
+          </>
+        )}
+        {!settings.exceptionsAdjustOnTime && <p className="inline-warn">Exceptions are currently set not to adjust on-time delivery (Configuration → Analytics).</p>}
+      </section>
+    </div>
+  );
+}
+
+/* ───────────── Notes ───────────── */
+
+function NotesTab({ p }: { p: Proposal }) {
+  const [text, setText] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const user = useData((d) => d.settings.simulatedUser);
+  const notes = [...p.notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at.localeCompare(a.at));
+  const add = () => {
+    if (!text.trim()) return;
+    store.addNote(p.id, text);
+    setText('');
+  };
+  return (
+    <div className="stack-lg">
+      <div className="note-composer">
+        <textarea
+          className="input"
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="What’s the latest? Teammates covering this proposal will see it."
+          aria-label="New note"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) add();
+          }}
+        />
+        <div className="composer-foot">
+          <span className="muted small">Posting as {user} (simulated) · ⌘↵ to post</span>
+          <Button variant="primary" size="sm" disabled={!text.trim()} onClick={add}>
+            Add note
+          </Button>
+        </div>
+      </div>
+      {!notes.length && <p className="muted">No notes yet.</p>}
+      <ul className="note-list">
+        {notes.map((n) => {
+          const long = n.text.length > 220;
+          const open = expanded.has(n.id);
+          return (
+            <li key={n.id} className={cx('note-card', n.pinned && 'is-pinned')}>
+              <div className="note-meta">
+                {n.pinned && <IconPin size={14} />}
+                <b>{n.author}</b> · {fmtDateTime(n.at)}
+                {n.editedAt && <span className="muted"> · edited</span>}
+                <span className="note-actions">
+                  <IconButton label={n.pinned ? 'Unpin' : 'Pin'} onClick={() => store.togglePin(p.id, n.id)}>
+                    <IconPin size={16} />
+                  </IconButton>
+                  <IconButton label="Copy" onClick={() => { void navigator.clipboard?.writeText(n.text); toast('Note copied'); }}>
+                    <IconCopy size={16} />
+                  </IconButton>
+                  <IconButton label="Edit" onClick={() => { setEditing(n.id); setEditText(n.text); }}>
+                    <IconEdit size={16} />
+                  </IconButton>
+                  <IconButton label="Delete" onClick={() => { store.deleteNote(p.id, n.id); undoable('Note deleted'); }}>
+                    <IconTrash size={16} />
+                  </IconButton>
+                </span>
+              </div>
+              {editing === n.id ? (
+                <div className="note-composer">
+                  <textarea className="input" rows={3} value={editText} onChange={(e) => setEditText(e.target.value)} autoFocus aria-label="Edit note" />
+                  <div className="composer-foot">
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                    <Button size="sm" variant="primary" disabled={!editText.trim()} onClick={() => { store.editNote(p.id, n.id, editText); setEditing(null); }}>
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className={cx(long && !open && 'clamp')}>{n.text}</p>
+                  {long && (
+                    <button type="button" className="link-btn" onClick={() => setExpanded((s) => { const x = new Set(s); if (x.has(n.id)) x.delete(n.id); else x.add(n.id); return x; })}>
+                      {open ? 'Show less' : 'Show more'}
+                    </button>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/* ───────────── Activity ───────────── */
+
+function ActivityTab({ p }: { p: Proposal }) {
+  const items = [...p.activity].sort((a, b) => b.at.localeCompare(a.at));
+  return (
+    <ol className="timeline">
+      {items.map((a) => (
+        <li key={a.id} className={cx('tl-item', `tl-${a.type}`)}>
+          <span className="tl-dot" />
+          <div>
+            <div className="tl-summary">{a.summary}</div>
+            <div className="tl-meta">
+              {a.actor} · {fmtDateTime(a.at)}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
