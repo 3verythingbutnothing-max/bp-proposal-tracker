@@ -11,6 +11,7 @@ import { undoable } from '../ui/actions';
 import { ComplexityResultBar } from '../ui/ComplexityScorer';
 import { IconCheck, IconColumns, IconDownload, IconExternal, IconPlus, IconRefresh, IconSearch, IconUpload, IconX } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
+import { SlideIndicator, useSlideIndicator } from '../ui/slide';
 import { Avatar, Button, Checkbox, MultiSelect, Popover, Segmented, TagChip, TierBadge, cx, usePopover } from '../ui/primitives';
 
 type ColKey =
@@ -104,17 +105,46 @@ export function Tracker() {
     }
     return m;
   }, [rows, L.categories]);
+  const tabSlide = useSlideIndicator<HTMLElement>(cat.id);
+  const [importOpen, setImportOpen] = useState(false);
+  const exportRef = useRef<(() => void) | null>(null);
   return (
     <div className="page page-tracker">
       <div className="page-head">
         <h1>Proposal Tracker</h1>
       </div>
-      <TrackerTable key={cat.id} category={cat.id} counts={counts} />
+      <div className="tabs-row">
+        <nav ref={tabSlide.ref} className="subtabs" aria-label="Proposal categories">
+          <SlideIndicator box={tabSlide.box} animate={tabSlide.animate} variant="underline" className="tab-underline" style={{ background: cat.color }} />
+          {L.categories.map((c) => (
+            <a key={c.id} href={`#/tracker/${c.id}`} className={cx('subtab', c.id === cat.id && 'is-active')} data-active={c.id === cat.id} style={{ ['--cat' as string]: c.color }} aria-current={c.id === cat.id ? 'page' : undefined}>
+              <span className="cat-swatch" />
+              {c.name}
+              <span className="subtab-count">{counts[c.id]?.active ?? 0} active</span>
+            </a>
+          ))}
+        </nav>
+        <div className="tabs-row-actions">
+          <Button size="sm" icon={<IconUpload size={16} />} onClick={() => setImportOpen(true)}>
+            Import
+          </Button>
+          <Button size="sm" icon={<IconDownload size={16} />} onClick={() => exportRef.current?.()}>
+            Export CSV
+          </Button>
+          <Button size="sm" variant="primary" icon={<IconPlus size={16} />} onClick={() => setUI({ newProposal: { category: cat.id } })}>
+            Add {cat.name}
+          </Button>
+        </div>
+      </div>
+      <div className="tracker-body" key={cat.id}>
+        <TrackerTable category={cat.id} exportRef={exportRef} />
+      </div>
+      <ImportWizard open={importOpen} onClose={() => setImportOpen(false)} defaultCategory={cat.id} />
     </div>
   );
 }
 
-function TrackerTable({ category, counts }: { category: CategoryId; counts: Record<string, { active: number; total: number }> }) {
+function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef: React.MutableRefObject<(() => void) | null> }) {
   const L = useLookups();
   const rows = useRows();
   const density = useData((d) => d.settings.density);
@@ -130,7 +160,6 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 } | null>({ key: 'kickoff', dir: -1 });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
   const colsPop = usePopover();
 
   const order = [...BASE_ORDER[category].filter((k) => !(k === 'rangeBoms' && !cat.rangeBomsApply)), ...(cat.rangeBomsApply && !BASE_ORDER[category].includes('rangeBoms') ? (['rangeBoms'] as ColKey[]) : []), ...OPTIONAL];
@@ -178,6 +207,8 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
     toast(`Exported ${data.length} row${data.length === 1 ? '' : 's'}`);
   };
 
+  exportRef.current = () => exportCSV();
+
   const onResize = (k: ColKey, startX: number) => {
     const start = width(k);
     const move = (e: PointerEvent) => setPrefs((p) => ({ ...p, widths: { ...p.widths, [k]: Math.max(72, Math.round(start + e.clientX - startX)) } }));
@@ -197,28 +228,6 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
 
   return (
     <>
-      <div className="tabs-row">
-        <nav className="subtabs" aria-label="Proposal categories">
-          {L.categories.map((c) => (
-            <a key={c.id} href={`#/tracker/${c.id}`} className={cx('subtab', c.id === category && 'is-active')} style={{ ['--cat' as string]: c.color }} aria-current={c.id === category ? 'page' : undefined}>
-              <span className="cat-swatch" />
-              {c.name}
-              <span className="subtab-count">{counts[c.id]?.active ?? 0} active</span>
-            </a>
-          ))}
-        </nav>
-        <div className="tabs-row-actions">
-          <Button size="sm" icon={<IconUpload size={16} />} onClick={() => setImportOpen(true)}>
-            Import
-          </Button>
-          <Button size="sm" icon={<IconDownload size={16} />} onClick={() => exportCSV()}>
-            Export CSV
-          </Button>
-          <Button size="sm" variant="primary" icon={<IconPlus size={16} />} onClick={() => setUI({ newProposal: { category } })}>
-            Add {cat.name}
-          </Button>
-        </div>
-      </div>
       <div className="filter-bar">
         <div className="search-box">
           <IconSearch size={17} />
@@ -360,7 +369,6 @@ function TrackerTable({ category, counts }: { category: CategoryId; counts: Reco
         </span>
         <span className="muted">Click a cell to edit · changes save automatically · ⌘Z to undo</span>
       </div>
-      <ImportWizard open={importOpen} onClose={() => setImportOpen(false)} defaultCategory={category} />
     </>
   );
 }

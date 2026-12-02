@@ -12,6 +12,7 @@ import { navigate, toast, useUI } from '../state/ui';
 import { ComplexityScorer } from '../ui/ComplexityScorer';
 import { IconArchive, IconChevronDown, IconDownload, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
+import { SlideIndicator, useSlideIndicator } from '../ui/slide';
 import { Avatar, Button, ColorPicker, Field, Modal, Popover, Segmented, Toggle, cx, usePopover } from '../ui/primitives';
 import { EMPLOYEE_SWATCHES, TAG_SWATCHES } from '../ui/uiConstants';
 
@@ -27,15 +28,17 @@ const SECTIONS = [
 export function Configuration() {
   const route = useUI((s) => s.route);
   const section = route.query.get('section') ?? 'team';
+  const navSlide = useSlideIndicator<HTMLElement>(section);
   return (
     <div className="page page-config">
       <div className="page-head">
         <h1>Configuration</h1>
       </div>
       <div className="config-layout">
-        <nav className="config-nav" aria-label="Configuration sections">
+        <nav ref={navSlide.ref} className="config-nav" aria-label="Configuration sections">
+          <SlideIndicator box={navSlide.box} animate={navSlide.animate} className="config-thumb" />
           {SECTIONS.map((s) => (
-            <a key={s.key} href={`#/config?section=${s.key}`} className={cx('config-link', section === s.key && 'is-active')} aria-current={section === s.key ? 'page' : undefined}>
+            <a key={s.key} href={`#/config?section=${s.key}`} className={cx('config-link', section === s.key && 'is-active')} data-active={section === s.key} aria-current={section === s.key ? 'page' : undefined}>
               {s.label}
             </a>
           ))}

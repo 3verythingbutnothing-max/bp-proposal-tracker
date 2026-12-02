@@ -6,7 +6,7 @@ import { useLookups } from '../state/hooks';
 import { store, useRows, useToday } from '../state/store';
 import { EMPTY_BOARD_FILTERS, navigate, openProposal, setUI, toast, useUI, type BoardFilters } from '../state/ui';
 import { toggleComplete } from '../ui/actions';
-import { IconAlert, IconChevronDown, IconGrip, IconNote, IconPlus, IconRefresh, IconSearch, IconSettings, IconX } from '../ui/icons';
+import { IconAlert, IconChevronDown, IconEdit, IconGrip, IconNote, IconPlus, IconRefresh, IconSearch, IconSettings, IconX } from '../ui/icons';
 import { Avatar, Button, CategoryChip, ColorPicker, CompleteCheck, MultiSelect, Popover, Segmented, TagChip, TierBadge, cx, usePopover } from '../ui/primitives';
 import { EMPLOYEE_SWATCHES } from '../ui/uiConstants';
 
@@ -342,6 +342,7 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
   const p = row.p;
   const [completing, setCompleting] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [editingPart, setEditingPart] = useState(false);
   const cat = L.catById.get(p.category);
   const tags = p.tagIds.map((t) => L.tagById.get(t)).filter((t) => t && t.system !== 'refresh' && !t.archived).slice(0, 3);
   const extraTags = p.tagIds.filter((t) => L.tagById.get(t)?.system !== 'refresh').length - tags.length;
@@ -359,7 +360,7 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
     <article
       data-card
       className={cx('card', done && 'is-done', completing && 'is-completing', dragging && 'is-dragging', row.overdue && 'is-overdue')}
-      draggable={!done}
+      draggable={!done && !editingPart}
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_MIME, p.id);
         e.dataTransfer.effectAllowed = 'move';
@@ -391,6 +392,7 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
         <span className="card-spacer" />
         <TierBadge tier={row.complexity.tier} tiers={L.config.tiers} incomplete={!done} />
       </div>
+      <CardPartNumber p={p} done={!!done} editing={editingPart} setEditing={setEditingPart} />
       <div className="card-mid">
         <CategoryChip category={cat} compact />
         {done ? (
@@ -418,6 +420,74 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
         </div>
       )}
     </article>
+  );
+}
+
+/** Part number shown on the card and editable in place, without opening the tracker. */
+function CardPartNumber({ p, done, editing, setEditing }: { p: Row['p']; done: boolean; editing: boolean; setEditing: (v: boolean) => void }) {
+  const [value, setValue] = useState(p.partNumber);
+  useEffect(() => {
+    if (!editing) setValue(p.partNumber);
+  }, [p.partNumber, editing]);
+  const commit = () => {
+    const v = value.trim();
+    if (v !== p.partNumber) {
+      store.updateProposal(p.id, { partNumber: v }, { undo: `Part number ${p.bpNumber}` });
+      toast(v ? `Part number saved for ${p.bpNumber}` : `Part number cleared for ${p.bpNumber}`, { action: { label: 'Undo', run: () => store.undo() } });
+    }
+    setEditing(false);
+  };
+  if (editing) {
+    return (
+      <div className="card-part-row" onClick={(e) => e.stopPropagation()}>
+        <input
+          className="card-part-input mono"
+          autoFocus
+          value={value}
+          placeholder="Part number"
+          aria-label={`Part number for ${p.bpNumber}`}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') commit();
+            if (e.key === 'Escape') {
+              setValue(p.partNumber);
+              setEditing(false);
+            }
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        />
+      </div>
+    );
+  }
+  if (!p.partNumber && done) return null;
+  return (
+    <div className="card-part-row">
+      <button
+        type="button"
+        className={cx('card-part', !p.partNumber && 'is-empty')}
+        onClick={(e) => {
+          e.stopPropagation();
+          setEditing(true);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        aria-label={p.partNumber ? `Edit part number ${p.partNumber}` : `Add part number to ${p.bpNumber}`}
+      >
+        {p.partNumber ? (
+          <>
+            <span className="card-part-label">PN</span>
+            <span className="mono">{p.partNumber}</span>
+            <IconEdit size={13} className="card-part-edit" />
+          </>
+        ) : (
+          <>
+            <IconPlus size={13} /> Part number
+          </>
+        )}
+      </button>
+    </div>
   );
 }
 

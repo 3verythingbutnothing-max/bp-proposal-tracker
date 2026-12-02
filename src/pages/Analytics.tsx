@@ -8,6 +8,7 @@ import { navigate, setUI, useUI, type AnalyticsState } from '../state/ui';
 import { IconChevronLeft, IconChevronRight } from '../ui/icons';
 import { MultiSelect, Segmented, cx } from '../ui/primitives';
 import { periodLabel } from './analytics/shared';
+import { SlideIndicator, useSlideIndicator } from '../ui/slide';
 import { TeamAnalytics } from './analytics/TeamAnalytics';
 import { IndividualAnalytics } from './analytics/IndividualAnalytics';
 
@@ -57,6 +58,8 @@ export function Analytics() {
   }, [focus, st]);
 
   const years = useMemo(() => dataYears(rows, today), [rows, today]);
+  const viewSlide = useSlideIndicator<HTMLElement>(view);
+  const monthSlide = useSlideIndicator<HTMLDivElement>(st ? `${st.kind}-${st.month}` : '');
 
   if (!st) return null;
   const set = (patch: Partial<AnalyticsState>) => setUI({ analytics: { ...st, ...patch } });
@@ -71,11 +74,12 @@ export function Analytics() {
     <div className="page page-analytics">
       <div className="page-head">
         <h1>Analytics</h1>
-        <nav className="subtabs subtabs-inline" aria-label="Analytics views">
-          <a href="#/analytics?view=team" className={cx('subtab', view === 'team' && 'is-active')} aria-current={view === 'team' ? 'page' : undefined}>
+        <nav ref={viewSlide.ref} className="subtabs subtabs-inline" aria-label="Analytics views">
+          <SlideIndicator box={viewSlide.box} animate={viewSlide.animate} variant="underline" inset={6} className="tab-underline" />
+          <a href="#/analytics?view=team" className={cx('subtab', view === 'team' && 'is-active')} data-active={view === 'team'} aria-current={view === 'team' ? 'page' : undefined}>
             Team
           </a>
-          <a href="#/analytics?view=individual" className={cx('subtab', view === 'individual' && 'is-active')} aria-current={view === 'individual' ? 'page' : undefined}>
+          <a href="#/analytics?view=individual" className={cx('subtab', view === 'individual' && 'is-active')} data-active={view === 'individual'} aria-current={view === 'individual' ? 'page' : undefined}>
             Individual
           </a>
         </nav>
@@ -91,13 +95,15 @@ export function Analytics() {
             <IconChevronRight />
           </button>
         </div>
-        <div className="month-strip" role="radiogroup" aria-label="Reporting period">
+        <div ref={monthSlide.ref} className="month-strip" role="radiogroup" aria-label="Reporting period">
+          <SlideIndicator box={monthSlide.box} animate={monthSlide.animate} className="month-thumb" />
           {MONTHS_SHORT.map((m, i) => (
             <button
               key={m}
               type="button"
               role="radio"
               aria-checked={st.kind === 'month' && st.month === i + 1}
+              data-active={st.kind === 'month' && st.month === i + 1}
               className={cx('month', st.kind === 'month' && st.month === i + 1 && 'is-on', isFutureMonth(i + 1) && 'is-future')}
               onClick={() => set({ kind: 'month', month: i + 1 })}
               title={isFutureMonth(i + 1) ? 'Future period — no data yet' : undefined}
@@ -106,13 +112,13 @@ export function Analytics() {
             </button>
           ))}
           <span className="month-sep" />
-          <button type="button" role="radio" aria-checked={st.kind === 'ytd'} className={cx('month', 'month-wide', st.kind === 'ytd' && 'is-on')} onClick={() => set({ kind: 'ytd' })}>
+          <button type="button" role="radio" aria-checked={st.kind === 'ytd'} data-active={st.kind === 'ytd'} className={cx('month', 'month-wide', st.kind === 'ytd' && 'is-on')} onClick={() => set({ kind: 'ytd' })}>
             YTD
           </button>
-          <button type="button" role="radio" aria-checked={st.kind === 'year'} className={cx('month', 'month-wide', st.kind === 'year' && 'is-on')} onClick={() => set({ kind: 'year' })}>
+          <button type="button" role="radio" aria-checked={st.kind === 'year'} data-active={st.kind === 'year'} className={cx('month', 'month-wide', st.kind === 'year' && 'is-on')} onClick={() => set({ kind: 'year' })}>
             Full year
           </button>
-          <button type="button" role="radio" aria-checked={st.kind === 'custom'} className={cx('month', 'month-wide', st.kind === 'custom' && 'is-on')} onClick={() => set({ kind: 'custom' })}>
+          <button type="button" role="radio" aria-checked={st.kind === 'custom'} data-active={st.kind === 'custom'} className={cx('month', 'month-wide', st.kind === 'custom' && 'is-on')} onClick={() => set({ kind: 'custom' })}>
             Custom
           </button>
         </div>

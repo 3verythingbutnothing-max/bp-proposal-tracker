@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { Category, Employee, Tag, Tier, TierCode } from '../domain/types';
 import { IconCheck, IconChevronDown, IconSearch, IconX } from './icons';
+import { SlideIndicator, useSlideIndicator } from './slide';
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
@@ -362,10 +363,12 @@ export function MultiSelect<T extends string>({
 }
 
 export function Segmented<T extends string>({ options, value, onChange, label, size = 'md' }: { options: Option<T>[]; value: T; onChange: (v: T) => void; label: string; size?: 'sm' | 'md' }) {
+  const slide = useSlideIndicator<HTMLDivElement>(value);
   return (
-    <div className={cx('segmented', size === 'sm' && 'segmented-sm')} role="radiogroup" aria-label={label}>
+    <div ref={slide.ref} className={cx('segmented', size === 'sm' && 'segmented-sm')} role="radiogroup" aria-label={label}>
+      <SlideIndicator box={slide.box} animate={slide.animate} className="seg-thumb" />
       {options.map((o) => (
-        <button type="button" key={o.value} role="radio" aria-checked={value === o.value} className={cx('seg', value === o.value && 'is-on')} onClick={() => onChange(o.value)}>
+        <button type="button" key={o.value} role="radio" aria-checked={value === o.value} data-active={value === o.value} className={cx('seg', value === o.value && 'is-on')} onClick={() => onChange(o.value)}>
           {o.color && <span className="opt-swatch" style={{ background: o.color }} />}
           {o.label}
         </button>

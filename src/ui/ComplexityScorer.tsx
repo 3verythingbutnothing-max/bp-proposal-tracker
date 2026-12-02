@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { computeComplexity, scoreFromCount, type ComplexityResult } from '../domain/scoring';
 import type { Category, ComplexityConfig, ComplexityInputs, Criterion, Score } from '../domain/types';
 import { cx } from './primitives';
+import { SlideIndicator, useSlideIndicator } from './slide';
 
 const fmt = (n: number | null | undefined, d = 2) => (n == null ? '—' : n.toFixed(d).replace(/\.00$/, ''));
 
@@ -120,6 +121,7 @@ function CriterionRow({
 }) {
   const [hover, setHover] = useState<Score | null>(null);
   const shown = hover ?? score;
+  const slide = useSlideIndicator<HTMLDivElement>(score);
   return (
     <div className="crit-row">
       <div className="crit-head">
@@ -133,13 +135,15 @@ function CriterionRow({
         </div>
       </div>
       <div className="crit-controls">
-        <div className="score-pick" role="radiogroup" aria-label={`${c.name} score`} onMouseLeave={() => setHover(null)}>
+        <div ref={slide.ref} className="score-pick" role="radiogroup" aria-label={`${c.name} score`} onMouseLeave={() => setHover(null)}>
+          <SlideIndicator box={slide.box} animate={slide.animate} className="score-thumb" />
           {([1, 2, 3, 4, 5] as Score[]).map((s) => (
             <button
               key={s}
               type="button"
               role="radio"
               aria-checked={score === s}
+              data-active={score === s}
               disabled={readOnly}
               className={cx('score-btn', score === s && 'is-on', score != null && s <= score && 'is-filled')}
               onMouseEnter={() => setHover(s)}

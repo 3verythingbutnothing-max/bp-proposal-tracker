@@ -21,8 +21,11 @@ import {
 } from './icons';
 import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, TierBadge, cx, usePopover } from './primitives';
 import { TagPicker } from './TagPicker';
+import { SlideIndicator, useSlideIndicator } from './slide';
 
 type Tab = 'details' | 'complexity' | 'performance' | 'notes' | 'activity';
+
+const OTHER = '__other__';
 
 export function ProposalDrawer({ id }: { id: string | null }) {
   const proposal = useData((d) => (id ? d.proposals.find((p) => p.id === id) : undefined));
@@ -57,6 +60,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
   const [confirmDelete, setConfirmDelete] = useState(false);
   const original = p.originalId ? store.get(p.originalId) : undefined;
   const allProposals = useData((d) => d.proposals);
+  const tabSlide = useSlideIndicator<HTMLElement>(tab);
   const refreshes = useMemo(() => allProposals.filter((x) => x.originalId === p.id), [allProposals, p.id]);
 
   return (
@@ -118,7 +122,8 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
             ))}
           </div>
         )}
-        <nav className="drawer-tabs" role="tablist" aria-label="Proposal sections">
+        <nav ref={tabSlide.ref} className="drawer-tabs" role="tablist" aria-label="Proposal sections">
+          <SlideIndicator box={tabSlide.box} animate={tabSlide.animate} variant="underline" inset={10} className="tab-underline" />
           {(
             [
               ['details', 'Details'],
@@ -128,7 +133,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
               ['activity', 'Activity'],
             ] as [Tab, string][]
           ).map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={cx('drawer-tab', tab === k && 'is-on')} onClick={() => setTab(k)}>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} data-active={tab === k} className={cx('drawer-tab', tab === k && 'is-on')} onClick={() => setTab(k)}>
               {l}
             </button>
           ))}
@@ -395,8 +400,13 @@ function PerformanceTab({ p }: { p: Proposal }) {
   const rows = useRows();
   const settings = useData((d) => d.settings);
   const row = rows.find((r) => r.p.id === p.id);
-  const [excReason, setExcReason] = useState(p.deliveryException?.reason ?? EXCEPTION_REASONS[0]);
+  const [excReason, setExcReason] = useState(EXCEPTION_REASONS[0]);
+  const [excOther, setExcOther] = useState('');
   const [excNotes, setExcNotes] = useState(p.deliveryException?.notes ?? '');
+  const excIsOther = excReason === OTHER;
+  const excValid = !excIsOther || excOther.trim().length > 0;
+  const corrIsOther = !!p.firstPass.reason && !CORRECTION_REASONS.includes(p.firstPass.reason);
+  const corrOtherText = corrIsOther ? p.firstPass.reason!.replace(/^Other:\s*/, '') : '';
   const completed = p.status === 'completed';
   const late = completed && row?.onTimeRaw === false;
   const cat = L.catById.get(p.category);
@@ -444,12 +454,27 @@ function PerformanceTab({ p }: { p: Proposal }) {
         {p.firstPass.status === 'corrections' && (
           <div className="form-grid">
             <Field label="Correction reason">
-              <select className="input" value={p.firstPass.reason ?? ''} onChange={(e) => store.setFirstPass(p.id, { ...p.firstPass, reason: e.target.value })}>
+              <select
+                className="input"
+                value={corrIsOther ? OTHER : p.firstPass.reason ?? ''}
+                onChange={(e) => store.setFirstPass(p.id, { ...p.firstPass, reason: e.target.value === OTHER ? 'Other:' : e.target.value })}
+              >
                 {CORRECTION_REASONS.map((r) => (
                   <option key={r}>{r}</option>
                 ))}
+                <option value={OTHER}>Other…</option>
               </select>
             </Field>
+            {corrIsOther && (
+              <Field label="Describe the correction" required span={2}>
+                <TextCommit
+                  value={corrOtherText}
+                  label="Other correction reason"
+                  placeholder="What needed to be corrected?"
+                  onCommit={(v) => store.setFirstPass(p.id, { ...p.firstPass, reason: `Other: ${v}`.trim() })}
+                />
+              </Field>
+            )}
             <Field label="Supporting notes">
               <TextCommit value={p.firstPass.notes ?? ''} label="Correction notes" placeholder="Optional" onCommit={(v) => store.setFirstPass(p.id, { ...p.firstPass, notes: v })} />
             </Field>
@@ -484,16 +509,31 @@ function PerformanceTab({ p }: { p: Proposal }) {
                   {EXCEPTION_REASONS.map((r) => (
                     <option key={r}>{r}</option>
                   ))}
+                  <option value={OTHER}>Other…</option>
                 </select>
               </Field>
+              {excIsOther && (
+                <Field label="Describe the reason" required span={2}>
+                  <input className="input" autoFocus value={excOther} onChange={(e) => setExcOther(e.target.value)} placeholder="e.g. Customer site closure delayed document review" />
+                </Field>
+              )}
               <Field label="Supporting notes">
                 <input className="input" value={excNotes} onChange={(e) => setExcNotes(e.target.value)} placeholder="Optional" />
               </Field>
             </div>
             <div>
-              <Button size="sm" variant={late ? 'primary' : 'secondary'} onClick={() => store.setException(p.id, { reason: excReason, notes: excNotes.trim() || undefined })}>
+              <Button
+                size="sm"
+                variant={late ? 'primary' : 'secondary'}
+                disabled={!excValid}
+                onClick={() => {
+                  store.setException(p.id, { reason: excIsOther ? `Other: ${excOther.trim()}` : excReason, notes: excNotes.trim() || undefined });
+                  setExcOther('');
+                }}
+              >
                 Record exception
               </Button>
+              {!excValid && <span className="muted small"> Describe the reason to record an “Other” exception.</span>}
             </div>
           </>
         )}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MONTHS_SHORT } from '../domain/dates';
 import { cx } from './primitives';
 
@@ -102,6 +102,26 @@ export function Legend({ items, onToggle, onClick, layout = 'row' }: { items: Le
 
 /* ───────────── Donut ───────────── */
 
+const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** 0 → 1 over `ms` with ease-out, once on mount (sweep-in). */
+function useEntrance(ms = 950) {
+  const [p, setP] = useState(() => (prefersReducedMotion() ? 1 : 0));
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    let raf = 0;
+    const start = performance.now();
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      setP(1 - Math.pow(1 - k, 3));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [ms]);
+  return p;
+}
+
 export interface Slice {
   key: string;
   label: string;
@@ -129,6 +149,7 @@ export function Donut({
   ariaLabel: string;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  const progress = useEntrance();
   const total = slices.reduce((s, x) => s + x.value, 0);
   const r = (size - thickness) / 2 - 4;
   const C = 2 * Math.PI * r;
@@ -137,13 +158,15 @@ export function Donut({
   let acc = 0;
   const hovered = slices.find((s) => s.key === hover);
   return (
-    <div className="donut" style={{ width: size, height: size }}>
+    <div className={cx('donut', progress < 1 && 'is-sweeping')} style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={ariaLabel}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={thickness} />
         {total > 0 &&
           slices.map((s) => {
             const frac = s.value / total;
-            const len = Math.max(0, frac * C - gap);
+            // During the entrance sweep each arc only reveals the part the sweep has reached,
+            // so the wheel fills clockwise from 12 o'clock.
+            const len = Math.max(0, Math.min(frac * C - gap, progress * C - acc * C));
             const offset = -acc * C - gap / 2;
             acc += frac;
             if (s.value <= 0) return null;
@@ -288,7 +311,7 @@ export function BarChart({
                 const row = values[c.key] ?? {};
                 let stackAcc = 0;
                 return (
-                  <g key={c.key} onMouseMove={(e) => showTip(e, c.key)}>
+                  <g key={c.key} onMouseMove={(e) => showTip(e, c.key)} style={{ ['--bar-delay' as string]: `${ci * 45}ms` }}>
                     <rect x={ci * band} y={0} width={band} height={h} className={cx('band-hit', hoverCat === c.key && 'is-hover')} />
                     {series.map((s, si) => {
                       const v = row[s.key];
@@ -340,7 +363,7 @@ function BarRect({ x, y, w, h, color, roundTop, onClick }: { x: number; y: numbe
   const d = roundTop
     ? `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`
     : `M${x},${y + h} V${y} H${x + w} V${y + h} Z`;
-  return <path d={d} fill={color} className={cx('bar', onClick && 'is-clickable')} onClick={onClick} />;
+  return <path d={d} fill={color} className={cx('bar', onClick && 'is-clickable')} onClick={onClick} style={{ animationDelay: 'var(--bar-delay, 0ms)' }} />;
 }
 
 /* ───────────── Line chart (monthly) ───────────── */
@@ -469,7 +492,17 @@ export function LineChart({
               {hoverIdx != null && <line x1={x(hoverIdx)} x2={x(hoverIdx)} y1={0} y2={h} className="crosshair" />}
               {shown.map((s) => (
                 <g key={s.key}>
-                  <path d={path(s.points)} fill="none" stroke={s.color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? '5 4' : undefined} className="line-path" />
+                  <path
+                    d={path(s.points)}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth={2.25}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    strokeDasharray={s.dashed ? '5 4' : undefined}
+                    pathLength={s.dashed ? undefined : 1}
+                    className={cx('line-path', !s.dashed && 'line-draw', s.dashed && 'line-fade')}
+                  />
                   {s.points.map((v, i) =>
                     v == null ? null : (
                       <circle
@@ -481,6 +514,7 @@ export function LineChart({
                         stroke="var(--surface)"
                         strokeWidth={2}
                         className={cx('line-dot', onPoint && 'is-clickable')}
+                        style={{ animationDelay: `${250 + i * 45}ms` }}
                         onClick={onPoint ? () => onPoint(s.key, i) : undefined}
                       />
                     ),

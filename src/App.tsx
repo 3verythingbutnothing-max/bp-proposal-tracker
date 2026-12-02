@@ -6,6 +6,7 @@ import { dismissToast, navigate, openProposal, setUI, toast, useUI } from './sta
 import { IconPlus, IconSearch, IconUndo, IconX } from './ui/icons';
 import { Button, CategoryChip, Modal, Portal, cx } from './ui/primitives';
 import { ProposalDrawer } from './ui/ProposalDrawer';
+import { SlideIndicator, useSlideIndicator } from './ui/slide';
 import { NewProposalModal, RefreshModal } from './ui/NewProposalModal';
 import { RecordsDrawer } from './ui/RecordsDrawer';
 import { Overview } from './pages/Overview';
@@ -106,6 +107,7 @@ function DemoBanner() {
 }
 
 function TopBar({ page }: { page: string }) {
+  const navSlide = useSlideIndicator<HTMLElement>(page);
   const saveState = useStore((s) => s.saveState);
   const canUndo = useStore((s) => s.canUndo);
   const user = useData((d) => d.settings.simulatedUser);
@@ -118,9 +120,10 @@ function TopBar({ page }: { page: string }) {
           <span className="brand-sub">JF Concept</span>
         </span>
       </a>
-      <nav className="primary-nav" aria-label="Primary">
+      <nav ref={navSlide.ref} className="primary-nav" aria-label="Primary">
+        <SlideIndicator box={navSlide.box} animate={navSlide.animate} variant="underline" inset={12} className="nav-underline" />
         {NAV.map((n) => (
-          <a key={n.key} href={`#/${n.key}`} className={cx('nav-link', page === n.key && 'is-active')} aria-current={page === n.key ? 'page' : undefined}>
+          <a key={n.key} href={`#/${n.key}`} className={cx('nav-link', page === n.key && 'is-active')} data-active={page === n.key} aria-current={page === n.key ? 'page' : undefined}>
             {n.label}
           </a>
         ))}

@@ -142,7 +142,18 @@ export function MiniDonut({ value, color = OUTCOME.good, size = 44 }: { value: n
       {value != null && (
         <>
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={OUTCOME.bad} strokeWidth={6} opacity={value < 1 ? 1 : 0} />
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={6} strokeDasharray={`${value * C} ${C}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} className="donut-seg" />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth={6}
+            strokeDasharray={`${value * C} ${C}`}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+            className="donut-seg mini-arc"
+            style={{ ['--len' as string]: `${value * C}px`, ['--c' as string]: `${C}px` }}
+          />
         </>
       )}
     </svg>
