@@ -60,7 +60,7 @@ Point the app at it with `VITE_SYNC_URL` (for local development, put `VITE_SYNC_
 
 ## Hosting and updates
 
-`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. The repository variable `SYNC_URL` (Settings → Secrets and variables → Actions → Variables) turns on the live team workspace; leave it unset for a browser-only demo. To update the hosted demo, commit to `main` and push; the workflow redeploys automatically. If a push does not start a run, deploy manually from the repository's **Actions → Test, build and deploy to GitHub Pages → Run workflow**, or run `gh workflow run deploy.yml`.
+`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. The repository variable `SYNC_URL` (Settings → Secrets and variables → Actions → Variables) turns on the live team workspace; leave it unset for a browser-only demo. The hosted demo uses the Worker at `https://bp-tracker-sync.drs-source.workers.dev` (redeploy it with `cd server && npm run deploy`). To update the hosted demo, commit to `main` and push; the workflow redeploys automatically. If a push does not start a run, deploy manually from the repository's **Actions → Test, build and deploy to GitHub Pages → Run workflow**, or run `gh workflow run deploy.yml`.
 
 The site uses relative asset paths and hash routes, so it works under `/<repo>/` and survives page refreshes.
 
