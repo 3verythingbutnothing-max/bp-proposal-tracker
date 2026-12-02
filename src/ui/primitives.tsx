@@ -185,7 +185,7 @@ export function Modal({ open, onClose, title, children, footer, width = 620 }: {
   return (
     <Portal>
       <div className={cx('overlay', closing && 'is-closing')} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ width }}>
+        <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ width: '100%', maxWidth: width }}>
           <header className="modal-head">
             <h2 id={titleId}>{title}</h2>
             <IconButton label="Close" onClick={onClose}>

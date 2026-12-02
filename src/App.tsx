@@ -100,6 +100,12 @@ function DemoBanner() {
           <p>This application contains synthetic demonstration data and is not an officially deployed Leonardo DRS system. It is not approved, deployed, or endorsed by Leonardo DRS.</p>
           <p>All proposal records, B&P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
           <p>Data is stored only in this browser (IndexedDB). It is not shared with other users or sent to any server. The simulated user name used for notes is not an authenticated identity.</p>
+          <p>This is a temporary website, built to fit more easily into our current workflow while the full ISC Hub is still being finished, launched, and connected to the data marts.</p>
+          <p className="disclaimer-contact">
+            <strong>
+              Please reach out to me with any questions or concerns: <a href="mailto:joshua.faulkner@drs.com">joshua.faulkner@drs.com</a>
+            </strong>
+          </p>
         </div>
       </Modal>
     </>

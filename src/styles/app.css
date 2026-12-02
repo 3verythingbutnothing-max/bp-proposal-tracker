@@ -1093,3 +1093,38 @@ body.pdf-capture .big-num { font-size: 44px; }
 body.pdf-capture .panel-head h2 { font-size: var(--fs-xl); }
 body.pdf-capture .refresh-head { gap: var(--sp-8); }
 body.pdf-capture .data-table { font-size: var(--fs-md); }
+
+/* Disclaimer contact line */
+.disclaimer-contact { padding-top: var(--sp-3); border-top: 1px solid var(--line); color: var(--ink); }
+.disclaimer-contact a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+/* Modals and overlays never exceed the screen width */
+.overlay { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.modal-head h2 { overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .overlay { padding: 12px; }
+  .modal-head { padding: 18px 18px 10px; }
+  .modal-head h2 { font-size: 22px; }
+  .modal-body { padding: 6px 18px 18px; }
+  .modal-foot { padding: 12px 18px; flex-wrap: wrap; }
+
+  /* Phone header: full lockup (mark + B&P Proposal Tracker + JF Concept); the nav lives at the bottom. */
+  .brand-words { display: flex; }
+  .brand-text { font-size: 17px; }
+  .brand-sub { font-size: 9.5px; letter-spacing: 0.14em; }
+  .brand-logo { width: 34px; height: 34px; }
+  .brand { gap: 9px; min-width: 0; }
+  .topbar-actions { gap: 6px; }
+  .search-trigger { width: 38px; padding: 0; justify-content: center; }
+  .user-chip { padding: 0; }
+}
+@media (max-width: 430px) {
+  /* Undo stays available from every change's toast and ⌘Z; drop the header button to fit the name. */
+  .top-icon { display: none; }
+  .topbar-actions .btn { width: 38px; height: 38px; }
+  .user-avatar { width: 32px; height: 32px; }
+}
+@media (max-width: 350px) {
+  .brand-text { font-size: 15px; }
+  .save-dot { display: none; }
+}
