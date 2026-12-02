@@ -220,3 +220,6 @@ export const OUTCOME = {
 
 /** Lead-time statistic colours (single-hue sequence: light → dark). */
 export const LEAD_STAT_COLORS = { min: '#9DB6D4', avg: '#4F78A8', max: '#1F3F66' };
+
+/** Shared credit (proposals with collaborators). Always shown with a label or table value. */
+export const SHARED_COLOR = '#E0AC00';

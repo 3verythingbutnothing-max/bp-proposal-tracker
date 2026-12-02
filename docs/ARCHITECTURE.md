@@ -15,8 +15,9 @@
                  │ DataRepository interface (src/data/repository.ts)
      ┌───────────┴───────────┐
      ▼                       ▼
- IndexedDbRepository     (Phase Two) RemoteRepository → approved API → SQL
- (this browser only)
+ IndexedDbRepository     SyncRepository ──HTTP + WebSocket──► Cloudflare Worker
+ (browser-only mode,     (live team mode;                    └ Durable Object "team"
+  and offline cache)      IndexedDB kept as offline cache)      (one key per record)
 ```
 
 - **One source of truth.** `AppData` holds employees, categories, tags, proposals, scoring versions and settings. The board, tracker, drawer, Overview and Analytics all read from it and write through store actions. No page keeps its own copy.
@@ -50,6 +51,12 @@ In a relational backend these become separate tables (`proposal_tags`, `proposal
 - **Missing is not zero:** unscored criteria make an assessment incomplete; a missing baseline excludes a lead time; a missing due date excludes a proposal from on-time delivery. Empty periods return `null` and display as "—" or No data.
 - **Refresh sync:** the Refresh tag and the `isRefresh` flag are reconciled on every write (`syncRefresh`).
 
+## Refreshes, collaborators and action items
+
+- **Refresh rounds.** A refresh never creates a new record. `addRefresh` archives the finished round (dates, completion, owner, collaborators, part number, first-pass, exception, complexity snapshot) into `Proposal.rounds` and reactivates the same proposal with the new request and due dates. `buildRows` expands each proposal into one row per round (`key` = `id` for the current round, `id~rN` for earlier ones; `historical` marks archived rounds), so analytics count every completed round while the board and tracker show one card per proposal (`currentRows`).
+- **Credit.** `Row.creditIds` = owner plus `collaboratorIds`; `Row.shared` when more than one person is credited. Employee filters and per-person metrics use credit; team totals count each row once; `contributionSplit` gives solo-by-owner counts plus one shared bucket (the yellow slice).
+- **Miscellaneous action items** live in `AppData.tasks` (`ActionTask`). They share bucket ordering with proposals (`boardItems`, `moveItem`, `renumberBoth`) and support notes, checklists, collaborators and activity, but never enter proposal analytics.
+
 ## Persistence
 
 `DataRepository` defines `load()`, `save(data, changedCollections)` and `clear()`. The store debounces writes for 250 ms and saves only the collections that changed.
@@ -57,13 +64,16 @@ In a relational backend these become separate tables (`proposal_tags`, `proposal
 - `IndexedDbRepository` stores one object store per collection plus a key/value store for settings and meta.
 - `MemoryRepository` is the fallback when IndexedDB is unavailable (some private-browsing modes), and is used by the tests.
 
-**This is browser-local persistence.** Each browser profile has its own copy, nothing is shared, and clearing site data removes it.
+- `SyncRepository` (when `VITE_SYNC_URL` is set) loads the shared dataset from `GET /api/state`, diffs each save record-by-record against the last state agreed with the server and posts only changed records to `/api/ops`. A WebSocket delivers other users' changes, which the store applies in place (`applyRemote`); records with unsent local edits keep the local version. Offline, changes queue and the IndexedDB cache keeps working; on reconnect the queue is sent and the dataset re-read. Reset and restore use `/api/replace`, which makes every client reload.
+- The Worker (`server/src/index.ts`) accepts requests only from the allowed browser origins, validates collections, ids and sizes, stores one Durable Object key per record and broadcasts changes and presence. There is no authentication.
 
-## Phase Two: shared multi-user application
+Without a sync server the app is browser-local: each browser profile has its own copy.
+
+## Phase Two: an approved production system
 
 Recommended path, in order of preference:
 
-1. **Extend an approved existing system.** If the Proposal Workbench (PostgreSQL) becomes the system of record, add the fields listed in [AUDIT.md](AUDIT.md) §4 and expose `/api/proposals`, `/api/config` and `/api/analytics`. Implement `RemoteRepository` against them, and replace the full-collection `save()` with per-record PATCH calls carrying a `version` column for optimistic concurrency.
+1. **Extend an approved existing system.** If the Proposal Workbench (PostgreSQL) becomes the system of record, add the fields listed in [AUDIT.md](AUDIT.md) §4 and expose the same small API the demo's sync server has (state, record ops, live channel). `SyncRepository` already sends per-record changes; add a `version` column for optimistic concurrency and sign-in in front of it.
 2. **Microsoft stack.** If corporate IT prefers Microsoft, use Dataverse or SQL Server behind an Azure Function or App Service API with Microsoft Entra ID sign-in (MSAL in the SPA, On-Behalf-Of to the API). SharePoint Lists are viable for a small team but weak for analytics joins and versioned scoring.
 3. **Server responsibilities:** validate with the same rules as `validateScoringConfig` and the importer (share `src/domain` as a package), keep a central audit log, enforce role-based permissions (for example, only managers activate scoring versions or record exceptions), take backups, and run analytics queries server-side for large histories.
 

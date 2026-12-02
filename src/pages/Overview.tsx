@@ -30,6 +30,7 @@ export function Overview() {
     const high = active.filter((r) => r.complexity.tier === 'C4' || r.complexity.tier === 'C5').sort((a, b) => (b.complexity.final ?? 0) - (a.complexity.final ?? 0));
     const unscored = active.filter((r) => !r.complexity.complete);
     const recent = rows
+      .filter((r) => !r.historical)
       .flatMap((r) => r.p.activity.map((a) => ({ a, r })))
       .sort((x, y) => y.a.at.localeCompare(x.a.at))
       .slice(0, 9);
@@ -52,7 +53,7 @@ export function Overview() {
         <Kpi label="Active proposals" value={m.active.length} sub={`${m.unscored.length} awaiting complexity score`} onClick={() => navigate('board')} />
         <Kpi label="Due this week" value={m.dueWeek.length} sub={`${fmtDate(weekStart)} – ${fmtDate(weekEnd)}`} onClick={() => navigate('board', { due: 'week' })} />
         <Kpi label="Overdue" value={m.overdue.length} tone={m.overdue.length ? 'bad' : undefined} sub={m.overdue.length ? `Oldest ${diffDays(m.overdue[0].p.dueDate!, today)}d past due` : 'Nothing overdue'} onClick={() => navigate('board', { due: 'overdue' })} />
-        <Kpi label={`Completed in ${MONTHS_LONG[month - 1]}`} value={m.thisMonth.length} sub={`${m.ytd.length} year to date`} onClick={() => openRecords({ title: `Completed in ${MONTHS_LONG[month - 1]} ${year}`, ids: m.thisMonth.map((r) => r.p.id) })} />
+        <Kpi label={`Completed in ${MONTHS_LONG[month - 1]}`} value={m.thisMonth.length} sub={`${m.ytd.length} year to date`} onClick={() => openRecords({ title: `Completed in ${MONTHS_LONG[month - 1]} ${year}`, ids: m.thisMonth.map((r) => r.key) })} />
         <Kpi label="On-time delivery" value={fmtPct(m.otd.rate)} sub={`YTD · ${m.otd.onTime} of ${m.otd.eligible}${m.otd.viaException ? ` · ${m.otd.viaException} by exception` : ''}`} onClick={() => navigate('analytics', { view: 'team', focus: 'otd' })} />
         <Kpi label="First-pass accuracy" value={fmtPct(m.fpa.rate)} sub={`YTD · ${m.fpa.corrections} needed corrections`} onClick={() => navigate('analytics', { view: 'team', focus: 'fpa' })} />
       </section>
@@ -199,7 +200,7 @@ function ListPanel({ title, count, rows, empty, right, more, tone }: { title: st
       ) : (
         <ul className="mini-list">
           {rows.slice(0, 6).map((r) => (
-            <li key={r.p.id}>
+            <li key={r.key}>
               <button type="button" className="mini-row" onClick={() => openProposal(r.p.id)}>
                 <Avatar employee={L.empById.get(r.p.assigneeId)} size={24} />
                 <span className="mini-main">

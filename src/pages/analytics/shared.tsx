@@ -95,7 +95,7 @@ export function OnTimeDonut({ s, rows, title, size = 210 }: { s: Summary; rows: 
     { key: 'late', label: 'Late', value: o.late, color: OUTCOME.bad },
   ];
   const pick = (k: string) => {
-    const ids = rows.filter((r) => (k === 'late' ? r.onTimeAdjusted === false : k === 'exception' ? r.viaException : r.onTimeRaw === true)).map((r) => r.p.id);
+    const ids = rows.filter((r) => (k === 'late' ? r.onTimeAdjusted === false : k === 'exception' ? r.viaException : r.onTimeRaw === true)).map((r) => r.key);
     openRecords({ title: `${title} — ${slices.find((x) => x.key === k)?.label}`, ids });
   };
   return (
@@ -119,7 +119,7 @@ export function FirstPassDonut({ s, rows, title, size = 210 }: { s: Summary; row
     { key: 'accurate', label: 'First-pass accurate', value: f.accurate, color: OUTCOME.good },
     { key: 'corrections', label: 'Corrections required', value: f.corrections, color: OUTCOME.bad },
   ];
-  const pick = (k: string) => openRecords({ title: `${title} — ${slices.find((x) => x.key === k)?.label}`, ids: rows.filter((r) => r.p.firstPass.status === k).map((r) => r.p.id) });
+  const pick = (k: string) => openRecords({ title: `${title} — ${slices.find((x) => x.key === k)?.label}`, ids: rows.filter((r) => r.p.firstPass.status === k).map((r) => r.key) });
   return (
     <div className="outcome-block">
       <Donut slices={slices} centerValue={fmtPct(f.rate)} centerLabel="Accurate" size={size} ariaLabel={`${title}: ${fmtPct(f.rate)}`} onSlice={pick} />

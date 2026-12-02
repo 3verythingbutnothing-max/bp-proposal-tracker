@@ -12,18 +12,43 @@ export interface DataRepository {
   load(): Promise<AppData | null>;
   save(data: AppData, changed: ReadonlySet<Collection>): Promise<void>;
   clear(): Promise<void>;
+  /** Live repositories: receive other users' changes and connection status. */
+  listen?(h: LiveHandlers): void;
+  status?(): LiveStatus;
+  /** True when the local copy of a record has changes not yet sent to the server. */
+  isDirty?(c: Collection, id: string, local: unknown): boolean;
+  /** Replace the whole shared dataset (reset demo, restore backup). */
+  replace?(data: AppData): Promise<void>;
 }
 
 export type Collection = keyof AppData;
-const COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'scoringVersions', 'settings', 'meta'];
+const COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
+
+/** `live` connected · `connecting` first attempt or reconnecting · `offline` server unreachable · `local` browser-only build. */
+export type LiveStatus = 'live' | 'connecting' | 'offline' | 'local';
+
+/** One record change. `v: null` deletes. Settings and meta use id `_`. */
+export interface RemoteOp {
+  c: Collection;
+  id: string;
+  v: unknown | null;
+}
+
+export interface LiveHandlers {
+  onOps(ops: RemoteOp[]): void;
+  onReplace(data: AppData): void;
+  onStatus(s: LiveStatus): void;
+  onPresence?(n: number): void;
+}
 
 const DB_NAME = 'bp-proposal-tracker';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const KEYED: Record<string, string> = {
   employees: 'id',
   categories: 'id',
   tags: 'id',
   proposals: 'id',
+  tasks: 'id',
   scoringVersions: 'version',
 };
 
@@ -71,17 +96,18 @@ export class IndexedDbRepository implements DataRepository {
   async load(): Promise<AppData | null> {
     const db = await this.db();
     const tx = db.transaction([...Object.keys(KEYED), 'kv'], 'readonly');
-    const [employees, categories, tags, proposals, scoringVersions, settings, meta] = await Promise.all([
+    const [employees, categories, tags, proposals, tasks, scoringVersions, settings, meta] = await Promise.all([
       req(tx.objectStore('employees').getAll()),
       req(tx.objectStore('categories').getAll()),
       req(tx.objectStore('tags').getAll()),
       req(tx.objectStore('proposals').getAll()),
+      req(tx.objectStore('tasks').getAll()),
       req(tx.objectStore('scoringVersions').getAll()),
       req(tx.objectStore('kv').get('settings')),
       req(tx.objectStore('kv').get('meta')),
     ]);
     if (!meta || !settings || !proposals) return null;
-    return { employees, categories, tags, proposals, scoringVersions, settings, meta } as AppData;
+    return { employees, categories, tags, proposals, tasks, scoringVersions, settings, meta } as AppData;
   }
 
   async save(data: AppData, changed: ReadonlySet<Collection>): Promise<void> {
@@ -124,7 +150,7 @@ export class MemoryRepository implements DataRepository {
   }
 }
 
-export async function openRepository(): Promise<DataRepository> {
+async function openLocal(): Promise<DataRepository> {
   try {
     if (!globalThis.indexedDB) throw new Error('IndexedDB unavailable');
     const repo = new IndexedDbRepository();
@@ -133,6 +159,18 @@ export async function openRepository(): Promise<DataRepository> {
   } catch {
     return new MemoryRepository();
   }
+}
+
+/**
+ * With a sync server configured (VITE_SYNC_URL at build time) everyone shares one live dataset;
+ * this browser's IndexedDB is kept as an offline cache. Without one, data stays in this browser.
+ */
+export async function openRepository(): Promise<DataRepository> {
+  const local = await openLocal();
+  const url = (import.meta.env?.VITE_SYNC_URL as string | undefined)?.replace(/\/$/, '');
+  if (!url) return local;
+  const { SyncRepository } = await import('./sync');
+  return new SyncRepository(url, local);
 }
 
 export { COLLECTIONS };

@@ -26,6 +26,8 @@ describe('synthetic dataset', () => {
   it('is internally consistent', () => {
     const ids = new Set(data.proposals.map((p) => p.id));
     expect(ids.size).toBe(data.proposals.length);
+    expect(new Set(data.proposals.map((p) => p.bpNumber)).size).toBe(data.proposals.length);
+    expect(data.tasks.length).toBeGreaterThan(3);
     for (const p of data.proposals) {
       if (p.status === 'completed') {
         expect(p.completedDate).toBeTruthy();
@@ -37,14 +39,17 @@ describe('synthetic dataset', () => {
         expect(p.completedBy).toBeNull();
       }
       if (p.isRefresh) {
-        expect(p.originalId && ids.has(p.originalId)).toBeTruthy();
-        const orig = data.proposals.find((o) => o.id === p.originalId)!;
-        expect(orig.bpNumber).toBe(p.bpNumber);
-        expect(orig.completedDate! < p.kickoffDate!).toBe(true);
+        // Refreshes live on the original record: earlier rounds were completed before this one began.
+        expect(p.rounds.length).toBeGreaterThan(0);
+        const last = p.rounds[p.rounds.length - 1];
+        expect(last.completedDate! < p.kickoffDate!).toBe(true);
         expect(p.tagIds).toContain('tag-refresh');
       } else {
+        expect(p.rounds).toHaveLength(0);
         expect(p.tagIds).not.toContain('tag-refresh');
       }
+      expect(p.collaboratorIds).not.toContain(p.assigneeId);
+      // B&P numbers no longer repeat: one card per proposal.
       if (p.deliveryException) {
         expect(p.deliveryException.reason.length).toBeGreaterThan(0);
         expect(p.completedDate! > p.dueDate!).toBe(true);
@@ -73,6 +78,7 @@ describe('synthetic dataset', () => {
     expect(s.onTime.viaException).toBeGreaterThan(0);
     expect(s.firstPass.corrections).toBeGreaterThan(0);
     expect(s.refreshes).toBeGreaterThan(5);
+    expect(s.shared).toBeGreaterThan(5);
     expect(s.complexity.incomplete).toBeGreaterThan(0);
     expect(s.lead.missing).toBeGreaterThan(0); // repairs without a planning start date
     for (const t of ['C1', 'C2', 'C3', 'C4', 'C5'] as const) expect(s.complexity.byTier[t]).toBeGreaterThan(0);

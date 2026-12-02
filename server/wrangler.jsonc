@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bp-tracker-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "WORKSPACE", "class_name": "Workspace" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Workspace"] }],
+  "vars": {
+    // Browsers on these origins may read and write. Others are refused (CORS and WebSocket Origin).
+    "ALLOWED_ORIGINS": "https://3verythingbutnothing-max.github.io,http://localhost:5188,http://127.0.0.1:5188"
+  },
+  "observability": { "enabled": true }
+}

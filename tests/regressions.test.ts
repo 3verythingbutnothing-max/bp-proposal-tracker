@@ -86,7 +86,7 @@ describe('period regressions', () => {
     expect(previousPeriod(mar)).toMatchObject({ start: '2026-02-01', end: '2026-02-28' });
   });
   it('months before the dataset begins are No Data, not zero', () => {
-    const p = { id: 'a', bpNumber: 'B', category: 'spares', assigneeId: 'emp-emily', order: 0, status: 'completed', kickoffDate: '2026-05-04', planningStartDate: null, dueDate: '2026-05-20', completedDate: '2026-05-18', completedBy: 'emp-emily', partNumber: '', tagIds: [], isRefresh: false, originalId: null, complexity: emptyComplexity(), complexitySnapshot: null, firstPass: { status: 'accurate' }, deliveryException: null, notes: [], activity: [], createdAt: '', updatedAt: '', source: 'user' } as Proposal;
+    const p = { id: 'a', bpNumber: 'B', category: 'spares', assigneeId: 'emp-emily', order: 0, status: 'completed', kickoffDate: '2026-05-04', planningStartDate: null, dueDate: '2026-05-20', completedDate: '2026-05-18', completedBy: 'emp-emily', partNumber: '', tagIds: [], isRefresh: false, originalId: null, collaboratorIds: [], rounds: [], checklist: [], complexity: emptyComplexity(), complexitySnapshot: null, firstPass: { status: 'accurate' }, deliveryException: null, notes: [], activity: [], createdAt: '', updatedAt: '', source: 'user' } as Proposal;
     const rows = buildRows([p], { config: cfg, categories: DEFAULT_CATEGORIES, employees: DEFAULT_EMPLOYEES, settings: DEFAULT_SETTINGS, today: '2026-11-20' });
     const s = monthlySeries(rows, 2026, { employeeIds: [], categoryIds: [], tiers: [], refresh: 'all' }, 'completed', '2026-11-20');
     expect(s[0].value).toBeNull();

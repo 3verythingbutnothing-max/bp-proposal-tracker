@@ -46,3 +46,7 @@ export const IconUser = (p: P) => <Svg {...p}><circle cx="10" cy="7" r="3.2" /><
 export const IconUsers = (p: P) => <Svg {...p}><circle cx="7.5" cy="7.5" r="2.8" /><path d="M2.5 16a5 5 0 0 1 10 0" /><path d="M12.5 4.9a2.8 2.8 0 0 1 0 5.2M14.5 11.5a5 5 0 0 1 3 4.5" /></Svg>;
 export const IconFlame = (p: P) => <Svg {...p}><path d="M10 17a5 5 0 0 0 5-5c0-3.5-3-5-3.5-8.5C9 5.5 8 7.5 8.5 9.5 7 9 6.5 7.5 6.5 7 5.5 8.3 5 9.8 5 12a5 5 0 0 0 5 5z" /></Svg>;
 export const IconLink = (p: P) => <Svg {...p}><path d="M8.5 11.5l3-3M7 9.5L5.2 11.3a2.6 2.6 0 0 0 3.5 3.5l1.8-1.8M13 10.5l1.8-1.8a2.6 2.6 0 0 0-3.5-3.5L9.5 7" /></Svg>;
+export const IconChecklist = (p: P) => <Svg {...p}><path d="M3.5 5.5l1.5 1.5 2.5-2.5M3.5 11l1.5 1.5 2.5-2.5" /><path d="M10 6h6.5M10 11.5h6.5M10 16h6.5" /></Svg>;
+export const IconSort = (p: P) => <Svg {...p}><path d="M6.5 4v12M3.5 13l3 3 3-3M13.5 16V4M10.5 7l3-3 3 3" /></Svg>;
+export const IconCalendar = (p: P) => <Svg {...p}><rect x="3.5" y="4.5" width="13" height="12" rx="1.5" /><path d="M3.5 8.5h13M7 3v3M13 3v3" /></Svg>;
+export const IconTask = (p: P) => <Svg {...p}><rect x="3.5" y="3.5" width="13" height="13" rx="2.5" /><path d="M7 10l2 2 4-4.5" /></Svg>;

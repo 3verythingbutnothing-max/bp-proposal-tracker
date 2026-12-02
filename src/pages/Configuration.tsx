@@ -7,7 +7,7 @@ import { emptyComplexity, validateScoringConfig } from '../domain/scoring';
 import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, Settings, Tag } from '../domain/types';
 import { CRITERION_IDS } from '../domain/types';
 import { useLookups } from '../state/hooks';
-import { store, useData, useStore } from '../state/store';
+import { setLocalUser, store, useData, useLocalUser, useStore } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { ComplexityScorer } from '../ui/ComplexityScorer';
 import { IconArchive, IconChevronDown, IconDownload, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
@@ -571,6 +571,7 @@ function ScoringSection() {
 
 function AnalyticsSection() {
   const settings = useData((d) => d.settings);
+  const localUser = useLocalUser();
   const L = useLookups();
   const [hol, setHol] = useState('');
   const up = (p: Partial<Settings>) => store.updateSettings(p);
@@ -616,8 +617,8 @@ function AnalyticsSection() {
         <SettingRow title="Reporting year" hint="Calendar year (January–December). A fiscal-year offset is a future option.">
           <span className="muted">January – December</span>
         </SettingRow>
-        <SettingRow title="Simulated user" hint="Name attached to notes and activity in this demonstration. Not an authenticated identity.">
-          <CommitInput value={settings.simulatedUser} label="Simulated user name" onCommit={(v) => up({ simulatedUser: v })} />
+        <SettingRow title="Your name (this browser)" hint="Shown on notes and activity you add from this browser. Each person sets their own. Not a login.">
+          <CommitInput value={localUser || settings.simulatedUser} label="Your name" onCommit={(v) => setLocalUser(v)} />
         </SettingRow>
       </div>
     </section>
@@ -687,6 +688,7 @@ function DataSection() {
     downloadText(`bp-tracker-analytics-summary-${year}.csv`, toCSV(out));
   };
 
+  const shared = useStore((st) => st.live !== 'local');
   const backup = () => downloadText(`bp-tracker-backup-${todayISO()}.json`, JSON.stringify({ app: 'B&P Proposal Tracker', exportedAt: new Date().toISOString(), data }, null, 2), 'application/json');
 
   const onRestoreFile = async (f?: File) => {
@@ -751,6 +753,7 @@ function DataSection() {
         }
       >
         <p className="prose">
+          {shared && <b>Everyone using the shared workspace will see this reset. </b>}
           This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset. Download a backup first if you may need it. This cannot be undone.
         </p>
       </Modal>
@@ -768,7 +771,7 @@ function DataSection() {
           </>
         }
       >
-        <p className="prose">The backup contains {restore?.proposals.length} proposals and {restore?.employees.length} team members. Current data in this browser ({data.proposals.length} proposals) will be replaced.</p>
+        <p className="prose">The backup contains {restore?.proposals.length} proposals{restore?.tasks ? `, ${restore.tasks.length} action items` : ''} and {restore?.employees.length} team members. Current data {shared ? 'for everyone in the shared workspace' : 'in this browser'} ({data.proposals.length} proposals) will be replaced.</p>
       </Modal>
     </section>
   );

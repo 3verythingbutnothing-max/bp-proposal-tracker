@@ -28,7 +28,7 @@ function mk(over: Partial<Proposal>): Proposal {
   return {
     id: `t-${n}`, bpNumber: `B&P-T-${n}`, category: 'spares', assigneeId: 'emp-emily', order: 0, status: 'completed',
     kickoffDate: '2026-11-02', planningStartDate: null, dueDate: '2026-11-10', completedDate: '2026-11-09',
-    completedBy: 'emp-emily', partNumber: '', tagIds: [], isRefresh: false, originalId: null,
+    completedBy: 'emp-emily', collaboratorIds: [], partNumber: '', tagIds: [], isRefresh: false, originalId: null, rounds: [], checklist: [],
     complexity: emptyComplexity(), complexitySnapshot: null, firstPass: { status: 'accurate' }, deliveryException: null,
     notes: [], activity: [], createdAt: '', updatedAt: '', source: 'user', ...over,
   };

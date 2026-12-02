@@ -14,7 +14,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
   const list = useMemo(() => {
     if (!view) return [];
     const ids = new Set(view.ids);
-    const r = rows.filter((x) => ids.has(x.p.id));
+    const r = rows.filter((x) => ids.has(x.key));
     return r.sort((a, b) =>
       sort === 'bpNumber' ? a.p.bpNumber.localeCompare(b.p.bpNumber) : (b.p.completedDate ?? b.p.dueDate ?? '').localeCompare(a.p.completedDate ?? a.p.dueDate ?? ''),
     );
@@ -60,7 +60,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
               </thead>
               <tbody>
                 {list.map((r) => (
-                  <tr key={r.p.id} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
+                  <tr key={r.key} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
                     <td className="mono strong">
                       {r.p.bpNumber}
                       {r.p.isRefresh && <IconRefresh size={13} className="inline-icon" aria-label="Refresh" />}

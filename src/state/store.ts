@@ -4,10 +4,12 @@ import { fmtDate, todayISO } from '../domain/dates';
 import { DEFAULT_SETTINGS, REFRESH_TAG_ID, defaultScoringConfig } from '../domain/defaults';
 import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
+  ActionTask,
   Activity,
   ActivityType,
   AppData,
   Category,
+  ChecklistItem,
   ComplexityConfig,
   DeliveryException,
   Employee,
@@ -15,11 +17,12 @@ import type {
   ISODate,
   Note,
   Proposal,
+  ProposalRound,
   Settings,
   Tag,
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
-import type { Collection, DataRepository } from '../data/repository';
+import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
 
 /**
  * Single source of truth. Every page reads from and writes to this store; there are no
@@ -39,13 +42,80 @@ interface StoreState {
   saveState: SaveState;
   storageLabel: string;
   canUndo: boolean;
+  /** Connection to the shared backend; `local` when running browser-only. */
+  live: LiveStatus;
+  /** People connected to the shared workspace right now (including this browser). */
+  online: number;
+}
+
+const ALL_COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
+
+/** The person using this browser. Stored per device so shared settings never overwrite it. */
+const USER_KEY = 'bp-tracker:user';
+export function getLocalUser(): string {
+  try {
+    return localStorage.getItem(USER_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+export function setLocalUser(name: string) {
+  try {
+    localStorage.setItem(USER_KEY, name.trim());
+  } catch {
+    /* storage unavailable */
+  }
+  userListeners.forEach((l) => l());
+}
+const userListeners = new Set<() => void>();
+export function useLocalUser(): string {
+  return useSyncExternalStore(
+    (l) => {
+      userListeners.add(l);
+      return () => userListeners.delete(l);
+    },
+    getLocalUser,
+  );
+}
+
+/** Fill fields added in later schema versions so older saved or imported records still load. */
+export function normalizeProposal(p: Proposal): Proposal {
+  return p.rounds && p.checklist && p.collaboratorIds ? p : { ...p, rounds: p.rounds ?? [], checklist: p.checklist ?? [], collaboratorIds: p.collaboratorIds ?? [] };
+}
+
+type BoardItem = { kind: 'proposal'; item: Proposal } | { kind: 'task'; item: ActionTask };
+type UndoEntry = { label: string; proposals: Map<string, Proposal | null>; tasks: Map<string, ActionTask | null> };
+
+function diffById<T extends { id: string }>(prev: T[], next: T[]): Map<string, T | null> {
+  const prevById = new Map(prev.map((x) => [x.id, x]));
+  const before = new Map<string, T | null>();
+  const nextIds = new Set<string>();
+  for (const x of next) {
+    nextIds.add(x.id);
+    const old = prevById.get(x.id);
+    if (old !== x) before.set(x.id, old ?? null);
+  }
+  for (const [id, old] of prevById) if (!nextIds.has(id)) before.set(id, old);
+  return before;
+}
+
+function restoreById<T extends { id: string }>(current: T[], before: Map<string, T | null>): T[] {
+  const present = new Set<string>();
+  const out: T[] = [];
+  for (const x of current) {
+    present.add(x.id);
+    if (!before.has(x.id)) out.push(x);
+    else if (before.get(x.id)) out.push(before.get(x.id)!);
+  }
+  for (const [id, old] of before) if (old && !present.has(id)) out.push(old);
+  return out;
 }
 
 type Listener = () => void;
 
 function emptyData(): AppData {
   return {
-    employees: [], categories: [], tags: [], proposals: [],
+    employees: [], categories: [], tags: [], proposals: [], tasks: [],
     scoringVersions: [defaultScoringConfig(now())],
     settings: { ...DEFAULT_SETTINGS },
     meta: { schemaVersion: SCHEMA_VERSION, seededAt: now(), seedAnchor: todayISO(), seed: 0 },
@@ -53,16 +123,16 @@ function emptyData(): AppData {
 }
 
 class Store {
-  private state: StoreState = { data: emptyData(), ready: false, saveState: 'idle', storageLabel: '', canUndo: false };
+  private state: StoreState = { data: emptyData(), ready: false, saveState: 'idle', storageLabel: '', canUndo: false, live: 'local', online: 0 };
   private listeners = new Set<Listener>();
   private repo: DataRepository | null = null;
   private pending = new Set<Collection>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   /**
-   * Each undo entry records only the proposals that action changed (id → previous version, or
+   * Each undo entry records only the records that action changed (id → previous version, or
    * null when the action created it), so undo never discards unrelated later edits.
    */
-  private undoStack: { label: string; before: Map<string, Proposal | null> }[] = [];
+  private undoStack: UndoEntry[] = [];
   private rowsCache: { key: unknown[]; rows: Row[] } | null = null;
 
   getState = () => this.state;
@@ -85,6 +155,18 @@ class Store {
 
   async init(repo: DataRepository) {
     this.repo = repo;
+    repo.listen?.({
+      onOps: (ops) => this.applyRemote(ops),
+      onReplace: (data) => this.replaceFromRemote(data),
+      onStatus: (live) => {
+        this.state = { ...this.state, live };
+        this.emit();
+      },
+      onPresence: (online) => {
+        this.state = { ...this.state, online };
+        this.emit();
+      },
+    });
     let data: AppData | null = null;
     try {
       data = await repo.load();
@@ -93,27 +175,68 @@ class Store {
     }
     if (!data || data.meta?.schemaVersion !== SCHEMA_VERSION || !data.proposals) {
       data = generateSeed(todayISO());
-      await repo.save(data, new Set(['employees', 'categories', 'tags', 'proposals', 'scoringVersions', 'settings', 'meta']));
+      await repo.save(data, new Set(ALL_COLLECTIONS));
     }
-    this.state = { ...this.state, data, ready: true, storageLabel: repo.label };
+    data = { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal) };
+    this.state = { ...this.state, data, ready: true, storageLabel: repo.label, live: repo.status?.() ?? 'local' };
+    this.emit();
+  }
+
+  /** Records changed by another user. Local edits not yet sent win over incoming versions. */
+  private applyRemote(ops: RemoteOp[]) {
+    const d = this.state.data;
+    const patch: Partial<AppData> = {};
+    const byCol = new Map<Collection, RemoteOp[]>();
+    for (const op of ops) {
+      if (this.repo?.isDirty?.(op.c, op.id, this.localRecord(op.c, op.id))) continue;
+      byCol.set(op.c, [...(byCol.get(op.c) ?? []), op]);
+    }
+    if (!byCol.size) return;
+    for (const [c, list] of byCol) {
+      if (c === 'settings' || c === 'meta') {
+        const last = list[list.length - 1];
+        if (last.v) (patch as Record<string, unknown>)[c] = last.v;
+        continue;
+      }
+      const key = c === 'scoringVersions' ? 'version' : 'id';
+      const arr = [...(d[c] as unknown as Record<string, unknown>[])];
+      for (const op of list) {
+        const i = arr.findIndex((x) => String(x[key]) === op.id);
+        const v = op.v && c === 'proposals' ? normalizeProposal(op.v as Proposal) : op.v;
+        if (v == null) {
+          if (i >= 0) arr.splice(i, 1);
+        } else if (i >= 0) arr[i] = v as Record<string, unknown>;
+        else arr.push(v as Record<string, unknown>);
+      }
+      (patch as Record<string, unknown>)[c] = arr;
+    }
+    this.state = { ...this.state, data: { ...d, ...patch } };
+    this.emit();
+  }
+
+  private localRecord(c: Collection, id: string): unknown {
+    const d = this.state.data;
+    if (c === 'settings' || c === 'meta') return d[c];
+    const key = c === 'scoringVersions' ? 'version' : 'id';
+    return (d[c] as unknown as Record<string, unknown>[]).find((x) => String(x[key]) === id);
+  }
+
+  private replaceFromRemote(data: AppData) {
+    this.state = { ...this.state, data: { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal) } };
     this.emit();
   }
 
   /* ───────────── internal commit / persistence ───────────── */
 
   private commit(patch: Partial<AppData>, opts: { undo?: string } = {}) {
-    if (opts.undo && patch.proposals) {
-      const prevById = new Map(this.state.data.proposals.map((p) => [p.id, p]));
-      const before = new Map<string, Proposal | null>();
-      const nextIds = new Set<string>();
-      for (const p of patch.proposals) {
-        nextIds.add(p.id);
-        const old = prevById.get(p.id);
-        if (old !== p) before.set(p.id, old ?? null);
-      }
-      for (const [id, old] of prevById) if (!nextIds.has(id)) before.set(id, old);
-      if (before.size) {
-        this.undoStack.push({ label: opts.undo, before });
+    if (opts.undo && (patch.proposals || patch.tasks)) {
+      const entry: UndoEntry = {
+        label: opts.undo,
+        proposals: patch.proposals ? diffById(this.state.data.proposals, patch.proposals) : new Map(),
+        tasks: patch.tasks ? diffById(this.state.data.tasks, patch.tasks) : new Map(),
+      };
+      if (entry.proposals.size || entry.tasks.size) {
+        this.undoStack.push(entry);
         if (this.undoStack.length > 40) this.undoStack.shift();
       }
     }
@@ -145,15 +268,10 @@ class Store {
   undo(): string | null {
     const last = this.undoStack.pop();
     if (!last) return null;
-    const present = new Set<string>();
-    const restored: Proposal[] = [];
-    for (const p of this.state.data.proposals) {
-      present.add(p.id);
-      if (!last.before.has(p.id)) restored.push(p);
-      else if (last.before.get(p.id)) restored.push(last.before.get(p.id)!);
-    }
-    for (const [id, old] of last.before) if (old && !present.has(id)) restored.push(old);
-    this.commit({ proposals: restored });
+    const patch: Partial<AppData> = {};
+    if (last.proposals.size) patch.proposals = restoreById(this.state.data.proposals, last.proposals);
+    if (last.tasks.size) patch.tasks = restoreById(this.state.data.tasks, last.tasks);
+    this.commit(patch);
     this.state = { ...this.state, canUndo: this.undoStack.length > 0 };
     this.emit();
     return last.label;
@@ -172,8 +290,8 @@ class Store {
 
   /* ───────────── helpers ───────────── */
 
-  private actor() {
-    return this.state.data.settings.simulatedUser || 'Demo User';
+  actor() {
+    return getLocalUser() || this.state.data.settings.simulatedUser || 'Demo User';
   }
   private act(type: ActivityType, summary: string): Activity {
     return { id: uid('act'), at: now(), actor: this.actor(), type, summary };
@@ -187,9 +305,16 @@ class Store {
   private category(id: string): Category | undefined {
     return this.state.data.categories.find((c) => c.id === id);
   }
-  private nextOrder(assigneeId: string, proposals = this.state.data.proposals) {
-    const mine = proposals.filter((p) => p.assigneeId === assigneeId && p.status === 'active');
-    return mine.length ? Math.max(...mine.map((p) => p.order)) + 1 : 0;
+  /** Next free position at the bottom of a bucket (proposals and action items share it). */
+  private nextOrder(assigneeId: string, proposals = this.state.data.proposals, tasks = this.state.data.tasks) {
+    const orders = [...proposals, ...tasks].filter((p) => p.assigneeId === assigneeId && p.status === 'active').map((p) => p.order);
+    return orders.length ? Math.max(...orders) + 1 : 0;
+  }
+  getTask(id: string) {
+    return this.state.data.tasks.find((t) => t.id === id);
+  }
+  private mapTasks(fn: (t: ActionTask) => ActionTask) {
+    return this.state.data.tasks.map(fn);
   }
   private mapProposals(fn: (p: Proposal) => Proposal) {
     return this.state.data.proposals.map(fn);
@@ -226,7 +351,18 @@ class Store {
       out.push(this.act('firstPass', next.firstPass.status === 'accurate' ? 'Marked first-pass accurate' : `Corrections required${next.firstPass.reason ? `: ${next.firstPass.reason}` : ''}`));
     if ((prev.deliveryException?.reason ?? null) !== (next.deliveryException?.reason ?? null))
       out.push(this.act('exception', next.deliveryException ? `Delivery exception recorded: ${next.deliveryException.reason}` : 'Delivery exception removed'));
-    if (prev.bpNumber !== next.bpNumber || prev.partNumber !== next.partNumber) out.push(this.act('edited', 'Identifiers updated'));
+    if (prev.bpNumber !== next.bpNumber) out.push(this.act('edited', `B&P number changed from ${prev.bpNumber} to ${next.bpNumber}`));
+    if (prev.partNumber !== next.partNumber) out.push(this.act('partNumber', partNumberSummary(prev.partNumber, next.partNumber)));
+    out.push(...this.collabActivity(prev.collaboratorIds ?? [], next.collaboratorIds ?? []));
+    return out;
+  }
+
+  private collabActivity(prev: string[], next: string[]): Activity[] {
+    const added = next.filter((x) => !prev.includes(x));
+    const removed = prev.filter((x) => !next.includes(x));
+    const out: Activity[] = [];
+    if (added.length) out.push(this.act('collaborators', `Added collaborator${added.length > 1 ? 's' : ''} ${added.map((x) => this.empName(x)).join(', ')}`));
+    if (removed.length) out.push(this.act('collaborators', `Removed collaborator${removed.length > 1 ? 's' : ''} ${removed.map((x) => this.empName(x)).join(', ')}`));
     return out;
   }
 
@@ -258,6 +394,7 @@ class Store {
       dueDate: input.dueDate ?? null,
       completedDate: null,
       completedBy: null,
+      collaboratorIds: (input.collaboratorIds ?? []).filter((x) => x !== input.assigneeId),
       partNumber: input.partNumber?.trim() ?? '',
       tagIds: input.tagIds ?? [],
       isRefresh: input.isRefresh ?? false,
@@ -266,6 +403,8 @@ class Store {
       complexitySnapshot: null,
       firstPass: { status: this.state.data.settings.defaultFirstPass },
       deliveryException: null,
+      rounds: [],
+      checklist: input.checklist ?? [],
       notes: firstNote?.trim() ? [{ id: uid('n'), at: ts, author: this.actor(), text: firstNote.trim(), pinned: false }] : [],
       activity: [this.act('created', input.isRefresh ? `Refresh created for ${input.bpNumber}` : `Proposal created and assigned to ${this.empName(input.assigneeId)}`)],
       createdAt: ts,
@@ -284,6 +423,8 @@ class Store {
     if (patch.assigneeId && patch.assigneeId !== prev.assigneeId && next.status === 'active' && patch.order == null) {
       next.order = this.nextOrder(patch.assigneeId);
     }
+    // The owner is never also listed as a collaborator.
+    if (next.collaboratorIds.includes(next.assigneeId)) next.collaboratorIds = next.collaboratorIds.filter((x) => x !== next.assigneeId);
     next = this.syncRefresh(prev, next);
     const acts = this.diffActivity(prev, next);
     next = { ...next, activity: [...prev.activity, ...acts], updatedAt: now() };
@@ -299,37 +440,62 @@ class Store {
       next = { ...next, activity: [...p.activity, ...this.diffActivity(p, next)], updatedAt: now() };
       return next;
     });
-    this.commit({ proposals: this.renumber(proposals) }, { undo: label });
+    this.commit(this.renumberBoth(proposals, this.state.data.tasks), { undo: label });
   }
 
-  private renumber(proposals: Proposal[]): Proposal[] {
-    const buckets = new Map<string, Proposal[]>();
-    for (const p of proposals) if (p.status === 'active') buckets.set(p.assigneeId, [...(buckets.get(p.assigneeId) ?? []), p]);
+  /** Compact bucket positions to 0..n−1 across proposals and action items. */
+  private renumberBoth(proposals: Proposal[], tasks: ActionTask[]): { proposals: Proposal[]; tasks: ActionTask[] } {
+    const buckets = new Map<string, { id: string; order: number }[]>();
+    for (const x of [...proposals, ...tasks]) if (x.status === 'active') buckets.set(x.assigneeId, [...(buckets.get(x.assigneeId) ?? []), x]);
     const orders = new Map<string, number>();
-    for (const list of buckets.values()) list.sort((a, b) => a.order - b.order).forEach((p, i) => orders.set(p.id, i));
-    return proposals.map((p) => (orders.has(p.id) && orders.get(p.id) !== p.order ? { ...p, order: orders.get(p.id)! } : p));
+    for (const list of buckets.values()) list.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).forEach((x, i) => orders.set(x.id, i));
+    const fix = <T extends { id: string; order: number }>(x: T): T => (orders.has(x.id) && orders.get(x.id) !== x.order ? { ...x, order: orders.get(x.id)! } : x);
+    return { proposals: proposals.map(fix), tasks: tasks.map(fix) };
   }
 
-  /** Drag-and-drop: move to `assigneeId` at `index` (within that bucket's active list). */
-  moveProposal(id: string, assigneeId: string, index: number) {
-    const prev = this.get(id);
-    if (!prev) return;
-    const target = this.state.data.proposals
-      .filter((p) => p.assigneeId === assigneeId && p.status === 'active' && p.id !== id)
-      .sort((a, b) => a.order - b.order);
+  /** Active items in a bucket, in board order. */
+  boardItems(assigneeId: string): BoardItem[] {
+    const d = this.state.data;
+    return [
+      ...d.proposals.filter((p) => p.assigneeId === assigneeId && p.status === 'active').map((item) => ({ kind: 'proposal' as const, item })),
+      ...d.tasks.filter((t) => t.assigneeId === assigneeId && t.status === 'active').map((item) => ({ kind: 'task' as const, item })),
+    ].sort((a, b) => a.item.order - b.item.order || a.item.id.localeCompare(b.item.id));
+  }
+
+  /** Drag-and-drop for proposals and action items: move to `assigneeId` at `index` in that bucket. */
+  moveItem(id: string, assigneeId: string, index: number) {
+    const prevP = this.get(id);
+    const prevT = prevP ? undefined : this.getTask(id);
+    if (!prevP && !prevT) return;
+    const target = this.boardItems(assigneeId).filter((x) => x.item.id !== id);
     const clamped = Math.max(0, Math.min(index, target.length));
-    const moved: Proposal = { ...prev, assigneeId };
-    target.splice(clamped, 0, moved);
-    const orderMap = new Map(target.map((p, i) => [p.id, i]));
-    const reassigned = prev.assigneeId !== assigneeId;
-    const acts = reassigned ? this.diffActivity(prev, moved) : [];
+    const reassigned = (prevP ?? prevT)!.assigneeId !== assigneeId;
+    const label = prevP ? prevP.bpNumber : prevT!.title;
+    const ids = target.map((x) => x.item.id);
+    ids.splice(clamped, 0, id);
+    const orderMap = new Map(ids.map((x, i) => [x, i]));
     let proposals = this.mapProposals((p) => {
-      if (p.id === id) return { ...moved, order: orderMap.get(id)!, activity: [...prev.activity, ...acts], updatedAt: reassigned ? now() : p.updatedAt };
-      if (orderMap.has(p.id) && orderMap.get(p.id) !== p.order) return { ...p, order: orderMap.get(p.id)! };
-      return p;
+      if (p.id === id) {
+        const moved = { ...p, assigneeId, collaboratorIds: p.collaboratorIds.filter((x) => x !== assigneeId) };
+        const acts = reassigned ? this.diffActivity(p, moved) : [];
+        return { ...moved, order: orderMap.get(id)!, activity: [...p.activity, ...acts], updatedAt: reassigned ? now() : p.updatedAt };
+      }
+      return orderMap.has(p.id) && orderMap.get(p.id) !== p.order ? { ...p, order: orderMap.get(p.id)! } : p;
     });
-    if (reassigned) proposals = this.renumber(proposals);
-    this.commit({ proposals }, { undo: reassigned ? `Move ${prev.bpNumber} to ${this.empName(assigneeId)}` : `Reorder ${prev.bpNumber}` });
+    let tasks = this.mapTasks((t) => {
+      if (t.id === id) {
+        const acts = reassigned ? [this.act('assigned', `Reassigned from ${this.empName(t.assigneeId)} to ${this.empName(assigneeId)}`)] : [];
+        return { ...t, assigneeId, collaboratorIds: t.collaboratorIds.filter((x) => x !== assigneeId), order: orderMap.get(id)!, activity: [...t.activity, ...acts], updatedAt: reassigned ? now() : t.updatedAt };
+      }
+      return orderMap.has(t.id) && orderMap.get(t.id) !== t.order ? { ...t, order: orderMap.get(t.id)! } : t;
+    });
+    if (reassigned) ({ proposals, tasks } = this.renumberBoth(proposals, tasks));
+    this.commit({ proposals, tasks }, { undo: reassigned ? `Move ${label} to ${this.empName(assigneeId)}` : `Reorder ${label}` });
+  }
+
+  /** @deprecated kept for callers that only move proposals */
+  moveProposal(id: string, assigneeId: string, index: number) {
+    this.moveItem(id, assigneeId, index);
   }
 
   completeProposal(id: string, completedDate?: ISODate) {
@@ -346,7 +512,7 @@ class Store {
       activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})${result.complete ? ` — complexity finalised under scoring v${this.activeConfig.version}` : ''}`)],
       updatedAt: now(),
     };
-    this.commit({ proposals: this.renumber(this.mapProposals((p) => (p.id === id ? next : p))) }, { undo: `Complete ${prev.bpNumber}` });
+    this.commit(this.renumberBoth(this.mapProposals((p) => (p.id === id ? next : p)), this.state.data.tasks), { undo: `Complete ${prev.bpNumber}` });
   }
 
   reopenProposal(id: string) {
@@ -371,31 +537,60 @@ class Store {
     this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: `Reopen ${prev.bpNumber}` });
   }
 
-  createRefresh(originalId: string, opts: { assigneeId: string; kickoffDate: ISODate; dueDate: ISODate | null; note?: string }): string | null {
-    const o = this.get(originalId);
-    if (!o) return null;
-    const id = this.createProposal(
-      {
-        bpNumber: o.bpNumber,
-        category: o.category,
-        assigneeId: opts.assigneeId,
-        kickoffDate: opts.kickoffDate,
-        dueDate: opts.dueDate,
-        planningStartDate: o.category === 'repairs' ? opts.kickoffDate : null,
-        partNumber: o.partNumber,
-        tagIds: o.tagIds.filter((t) => !['tag-material-submitted', 'tag-hot'].includes(t)),
-        isRefresh: true,
-        originalId: o.id,
-        complexity: structuredClone(o.complexity),
-      },
-      opts.note,
-    );
-    // Record the link on the original as well.
-    const orig = this.get(originalId)!;
-    this.commit({
-      proposals: this.mapProposals((p) => (p.id === originalId ? { ...orig, activity: [...orig.activity, this.act('refresh', `Refresh requested (${o.bpNumber})`)] } : p)),
-    });
-    return id;
+  /**
+   * A refresh reuses the same record and card: the finished round is archived (its dates,
+   * outcome and complexity snapshot stay in analytics) and the proposal becomes active again with
+   * the new request and due dates. The part number can change with the refresh.
+   */
+  addRefresh(id: string, opts: { requestedDate: ISODate; dueDate: ISODate | null; assigneeId?: string; partNumber?: string; note?: string }): boolean {
+    const prev = this.get(id);
+    if (!prev || prev.status !== 'completed') return false;
+    const round: ProposalRound = {
+      isRefresh: prev.isRefresh,
+      kickoffDate: prev.kickoffDate,
+      planningStartDate: prev.planningStartDate,
+      dueDate: prev.dueDate,
+      completedDate: prev.completedDate,
+      completedBy: prev.completedBy,
+      collaboratorIds: [...prev.collaboratorIds],
+      partNumber: prev.partNumber,
+      complexitySnapshot: prev.complexitySnapshot,
+      firstPass: prev.firstPass,
+      deliveryException: prev.deliveryException,
+      archivedAt: now(),
+    };
+    const assigneeId = opts.assigneeId ?? prev.assigneeId;
+    const partNumber = opts.partNumber != null ? opts.partNumber.trim() : prev.partNumber;
+    const n = prev.rounds.length + 1;
+    const acts: Activity[] = [this.act('refresh', `Refresh ${n > 1 ? `#${n} ` : ''}added: requested ${fmtDate(opts.requestedDate, true)}, due ${fmtDate(opts.dueDate, true)}`)];
+    if (partNumber !== prev.partNumber) acts.push(this.act('partNumber', partNumberSummary(prev.partNumber, partNumber)));
+    if (assigneeId !== prev.assigneeId) acts.push(this.act('assigned', `Reassigned from ${this.empName(prev.assigneeId)} to ${this.empName(assigneeId)}`));
+    const ts = now();
+    let next: Proposal = {
+      ...prev,
+      assigneeId,
+      collaboratorIds: prev.collaboratorIds.filter((x) => x !== assigneeId),
+      status: 'active',
+      isRefresh: true,
+      kickoffDate: opts.requestedDate,
+      planningStartDate: this.category(prev.category)?.usesPlanningStart ? opts.requestedDate : null,
+      dueDate: opts.dueDate,
+      completedDate: null,
+      completedBy: null,
+      complexitySnapshot: null,
+      firstPass: { status: this.state.data.settings.defaultFirstPass },
+      deliveryException: null,
+      partNumber,
+      order: this.nextOrder(assigneeId),
+      rounds: [...prev.rounds, round],
+      tagIds: prev.tagIds.filter((t) => t !== 'tag-material-submitted'),
+      notes: opts.note?.trim() ? [...prev.notes, { id: uid('n'), at: ts, author: this.actor(), text: opts.note.trim(), pinned: false }] : prev.notes,
+      activity: [...prev.activity, ...acts],
+      updatedAt: ts,
+    };
+    next = this.syncRefresh(prev, next);
+    this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: `Refresh ${prev.bpNumber}` });
+    return true;
   }
 
   recalculateComplexity(id: string) {
@@ -432,31 +627,143 @@ class Store {
   deleteProposal(id: string) {
     const prev = this.get(id);
     if (!prev) return;
-    this.commit({ proposals: this.renumber(this.state.data.proposals.filter((p) => p.id !== id)) }, { undo: `Delete ${prev.bpNumber}` });
+    this.commit(this.renumberBoth(this.state.data.proposals.filter((p) => p.id !== id), this.state.data.tasks), { undo: `Delete ${prev.bpNumber}` });
   }
 
   /* ───────────── notes ───────────── */
 
+  /** Patch a proposal or an action item by id (notes and checklists work the same on both). */
+  private patchItem(id: string, fn: (x: Proposal | ActionTask) => Partial<Proposal & ActionTask>, undo?: string) {
+    if (this.get(id)) this.commit({ proposals: this.mapProposals((x) => (x.id === id ? ({ ...x, ...fn(x) } as Proposal) : x)) }, { undo });
+    else if (this.getTask(id)) this.commit({ tasks: this.mapTasks((x) => (x.id === id ? ({ ...x, ...fn(x) } as ActionTask) : x)) }, { undo });
+  }
+
   addNote(id: string, text: string) {
-    const p = this.get(id);
-    if (!p || !text.trim()) return;
+    if (!text.trim()) return;
     const note: Note = { id: uid('n'), at: now(), author: this.actor(), text: text.trim(), pinned: false };
-    this.commit({ proposals: this.mapProposals((x) => (x.id === id ? { ...x, notes: [...x.notes, note], updatedAt: now() } : x)) }, { undo: 'Add note' });
+    this.patchItem(id, (x) => ({ notes: [...x.notes, note], updatedAt: now() }), 'Add note');
   }
 
   editNote(id: string, noteId: string, text: string) {
-    this.commit(
-      { proposals: this.mapProposals((x) => (x.id === id ? { ...x, notes: x.notes.map((n) => (n.id === noteId ? { ...n, text: text.trim(), editedAt: now() } : n)), updatedAt: now() } : x)) },
-      { undo: 'Edit note' },
-    );
+    this.patchItem(id, (x) => ({ notes: x.notes.map((n) => (n.id === noteId ? { ...n, text: text.trim(), editedAt: now() } : n)), updatedAt: now() }), 'Edit note');
   }
 
   togglePin(id: string, noteId: string) {
-    this.commit({ proposals: this.mapProposals((x) => (x.id === id ? { ...x, notes: x.notes.map((n) => (n.id === noteId ? { ...n, pinned: !n.pinned } : n)) } : x)) });
+    this.patchItem(id, (x) => ({ notes: x.notes.map((n) => (n.id === noteId ? { ...n, pinned: !n.pinned } : n)) }));
   }
 
   deleteNote(id: string, noteId: string) {
-    this.commit({ proposals: this.mapProposals((x) => (x.id === id ? { ...x, notes: x.notes.filter((n) => n.id !== noteId) } : x)) }, { undo: 'Delete note' });
+    this.patchItem(id, (x) => ({ notes: x.notes.filter((n) => n.id !== noteId) }), 'Delete note');
+  }
+
+  /* ───────────── checklists (proposals and action items) ───────────── */
+
+  addChecklistItem(id: string, text: string) {
+    if (!text.trim()) return;
+    const item: ChecklistItem = { id: uid('ck'), text: text.trim(), done: false };
+    this.patchItem(id, (x) => ({ checklist: [...x.checklist, item], updatedAt: now() }), 'Add checklist item');
+  }
+
+  toggleChecklistItem(id: string, itemId: string) {
+    this.patchItem(
+      id,
+      (x) => {
+        const it = x.checklist.find((c) => c.id === itemId);
+        return {
+          checklist: x.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)),
+          activity: it ? [...x.activity, this.act('checklist', `${it.done ? 'Unchecked' : 'Checked off'} “${it.text}”`)] : x.activity,
+          updatedAt: now(),
+        };
+      },
+      'Checklist item',
+    );
+  }
+
+  editChecklistItem(id: string, itemId: string, text: string) {
+    if (!text.trim()) return;
+    this.patchItem(id, (x) => ({ checklist: x.checklist.map((c) => (c.id === itemId ? { ...c, text: text.trim() } : c)), updatedAt: now() }), 'Edit checklist item');
+  }
+
+  removeChecklistItem(id: string, itemId: string) {
+    this.patchItem(id, (x) => ({ checklist: x.checklist.filter((c) => c.id !== itemId), updatedAt: now() }), 'Remove checklist item');
+  }
+
+  /* ───────────── miscellaneous action items ───────────── */
+
+  createTask(input: Pick<ActionTask, 'title' | 'assigneeId'> & Partial<ActionTask>, firstNote?: string): string {
+    const id = uid('task');
+    const ts = now();
+    const t: ActionTask = {
+      id,
+      title: input.title.trim(),
+      details: input.details?.trim() ?? '',
+      assigneeId: input.assigneeId,
+      collaboratorIds: (input.collaboratorIds ?? []).filter((x) => x !== input.assigneeId),
+      order: this.nextOrder(input.assigneeId),
+      status: 'active',
+      startDate: input.startDate ?? todayISO(),
+      dueDate: input.dueDate ?? null,
+      completedDate: null,
+      completedBy: null,
+      tagIds: input.tagIds ?? [],
+      checklist: input.checklist ?? [],
+      notes: firstNote?.trim() ? [{ id: uid('n'), at: ts, author: this.actor(), text: firstNote.trim(), pinned: false }] : [],
+      activity: [this.act('created', `Action item created for ${this.empName(input.assigneeId)}`)],
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    this.commit({ tasks: [...this.state.data.tasks, t] }, { undo: `Create ${t.title}` });
+    return id;
+  }
+
+  updateTask(id: string, patch: Partial<ActionTask>, opts: { undo?: string } = {}) {
+    const prev = this.getTask(id);
+    if (!prev) return;
+    let next: ActionTask = { ...prev, ...patch };
+    if (patch.assigneeId && patch.assigneeId !== prev.assigneeId && next.status === 'active' && patch.order == null) next.order = this.nextOrder(patch.assigneeId);
+    if (next.collaboratorIds.includes(next.assigneeId)) next.collaboratorIds = next.collaboratorIds.filter((x) => x !== next.assigneeId);
+    const acts: Activity[] = [];
+    if (prev.title !== next.title) acts.push(this.act('edited', `Title changed to “${next.title}”`));
+    if (prev.details !== next.details) acts.push(this.act('edited', 'Details updated'));
+    if (prev.assigneeId !== next.assigneeId) acts.push(this.act('assigned', `Reassigned from ${this.empName(prev.assigneeId)} to ${this.empName(next.assigneeId)}`));
+    if (prev.dueDate !== next.dueDate) acts.push(this.act('dueDate', next.dueDate ? `Due date set to ${fmtDate(next.dueDate, true)}` : 'Due date removed'));
+    if (prev.startDate !== next.startDate) acts.push(this.act('dates', `Start date changed to ${fmtDate(next.startDate, true)}`));
+    const added = next.tagIds.filter((t) => !prev.tagIds.includes(t));
+    const removed = prev.tagIds.filter((t) => !next.tagIds.includes(t));
+    if (added.length || removed.length) {
+      const parts = [];
+      if (added.length) parts.push(`added ${added.map((t) => this.tagName(t)).join(', ')}`);
+      if (removed.length) parts.push(`removed ${removed.map((t) => this.tagName(t)).join(', ')}`);
+      acts.push(this.act('tags', `Tags ${parts.join('; ')}`));
+    }
+    acts.push(...this.collabActivity(prev.collaboratorIds, next.collaboratorIds));
+    next = { ...next, activity: [...prev.activity, ...acts], updatedAt: now() };
+    let tasks = this.mapTasks((t) => (t.id === id ? next : t));
+    let proposals = this.state.data.proposals;
+    if (prev.assigneeId !== next.assigneeId) ({ proposals, tasks } = this.renumberBoth(proposals, tasks));
+    this.commit({ tasks, proposals }, { undo: opts.undo ?? `Edit ${prev.title}` });
+  }
+
+  completeTask(id: string) {
+    const prev = this.getTask(id);
+    if (!prev || prev.status === 'completed') return;
+    const date = todayISO();
+    const next: ActionTask = { ...prev, status: 'completed', completedDate: date, completedBy: prev.assigneeId, activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})`)], updatedAt: now() };
+    const both = this.renumberBoth(this.state.data.proposals, this.mapTasks((t) => (t.id === id ? next : t)));
+    this.commit(both, { undo: `Complete ${prev.title}` });
+  }
+
+  reopenTask(id: string) {
+    const prev = this.getTask(id);
+    if (!prev || prev.status !== 'completed') return;
+    const next: ActionTask = { ...prev, status: 'active', completedDate: null, completedBy: null, order: this.nextOrder(prev.assigneeId), activity: [...prev.activity, this.act('reopened', 'Reopened')], updatedAt: now() };
+    this.commit({ tasks: this.mapTasks((t) => (t.id === id ? next : t)) }, { undo: `Reopen ${prev.title}` });
+  }
+
+  deleteTask(id: string) {
+    const prev = this.getTask(id);
+    if (!prev) return;
+    this.commit(this.renumberBoth(this.state.data.proposals, this.state.data.tasks.filter((t) => t.id !== id)), { undo: `Delete ${prev.title}` });
   }
 
   /* ───────────── employees ───────────── */
@@ -532,23 +839,42 @@ class Store {
   importProposals(list: Proposal[]) {
     const proposals = [...this.state.data.proposals];
     for (const p of list) {
-      proposals.push(this.syncRefresh(null, { ...p, order: this.nextOrder(p.assigneeId, proposals) }));
+      proposals.push(this.syncRefresh(null, normalizeProposal({ ...p, order: this.nextOrder(p.assigneeId, proposals) })));
     }
     this.commit({ proposals }, { undo: `Import ${list.length} proposals` });
   }
 
   replaceAll(data: AppData) {
     this.undoStack = [];
-    this.commit({ ...data });
+    const full: AppData = { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
+    if (this.repo?.replace) {
+      this.state = { ...this.state, data: full, canUndo: false };
+      this.emit();
+      void this.repo.replace(full);
+      return;
+    }
+    this.commit({ ...full });
   }
 
   async resetDemo() {
     this.undoStack = [];
     const data = generateSeed(todayISO());
+    if (this.repo?.replace) {
+      this.state = { ...this.state, data, canUndo: false };
+      this.emit();
+      await this.repo.replace(data);
+      return;
+    }
     if (this.repo) await this.repo.clear();
     this.commit({ ...data });
     await this.flush();
   }
+}
+
+function partNumberSummary(prev: string, next: string): string {
+  if (!prev) return `Part number set to ${next}`;
+  if (!next) return `Part number ${prev} removed`;
+  return `Part number changed from ${prev} to ${next}`;
 }
 
 export const store = new Store();
@@ -565,6 +891,18 @@ export function useData<T>(selector: (d: AppData) => T): T {
 export function useRows(): Row[] {
   const today = useToday();
   return useSyncExternalStore(store.subscribe, () => store.rows(today));
+}
+
+/** Each proposal's current round only (board, tracker, search). */
+const currentCache = new WeakMap<Row[], Row[]>();
+export function useCurrentRows(): Row[] {
+  const rows = useRows();
+  let c = currentCache.get(rows);
+  if (!c) {
+    c = rows.filter((r) => !r.historical);
+    currentCache.set(rows, c);
+  }
+  return c;
 }
 
 export function useActiveConfig(): ComplexityConfig {

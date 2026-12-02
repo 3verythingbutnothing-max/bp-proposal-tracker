@@ -9,3 +9,4 @@ coverage/
 *.xlsx
 *.xlsm
 *.xls
+.wrangler/

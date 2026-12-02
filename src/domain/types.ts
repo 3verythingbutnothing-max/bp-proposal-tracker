@@ -79,6 +79,9 @@ export type ActivityType =
   | 'refresh'
   | 'category'
   | 'recalculated'
+  | 'collaborators'
+  | 'checklist'
+  | 'partNumber'
   | 'edited';
 
 export interface Activity {
@@ -125,6 +128,32 @@ export interface FirstPass {
   notes?: string;
 }
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/**
+ * A completed earlier round of a proposal. When a refresh is requested the current round is
+ * archived here and the same record (same card) becomes active again with the new dates, so the
+ * board keeps one card per proposal while analytics still count every completed round.
+ */
+export interface ProposalRound {
+  isRefresh: boolean;
+  kickoffDate: ISODate | null;
+  planningStartDate: ISODate | null;
+  dueDate: ISODate | null;
+  completedDate: ISODate | null;
+  completedBy: string | null;
+  collaboratorIds: string[];
+  partNumber: string;
+  complexitySnapshot: ComplexitySnapshot | null;
+  firstPass: FirstPass;
+  deliveryException: DeliveryException | null;
+  archivedAt: ISODateTime;
+}
+
 export interface Proposal {
   /** Stable internal identifier. B&P numbers repeat for refreshes, so they are never the key. */
   id: string;
@@ -140,8 +169,11 @@ export interface Proposal {
   completedDate: ISODate | null;
   /** Employee who owned the proposal at completion. Analytics attribute work here. */
   completedBy: string | null;
+  /** Teammates who share credit for this proposal with the owner. */
+  collaboratorIds: string[];
   partNumber: string;
   tagIds: string[];
+  /** True when the current round is a refresh. */
   isRefresh: boolean;
   /** For refreshes: the internal id of the original proposal, when known. */
   originalId: string | null;
@@ -149,11 +181,39 @@ export interface Proposal {
   complexitySnapshot: ComplexitySnapshot | null;
   firstPass: FirstPass;
   deliveryException: DeliveryException | null;
+  /** Earlier completed rounds (the original, then any refreshes before the current one). */
+  rounds: ProposalRound[];
+  checklist: ChecklistItem[];
   notes: Note[];
   activity: Activity[];
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
   source: 'seed' | 'user' | 'import';
+}
+
+/**
+ * A miscellaneous action item: work that is not a proposal (onboarding a supplier, building a
+ * tool, training). Lives in the same employee buckets as proposals but never enters proposal
+ * analytics.
+ */
+export interface ActionTask {
+  id: string;
+  title: string;
+  details: string;
+  assigneeId: string;
+  collaboratorIds: string[];
+  order: number;
+  status: 'active' | 'completed';
+  startDate: ISODate | null;
+  dueDate: ISODate | null;
+  completedDate: ISODate | null;
+  completedBy: string | null;
+  tagIds: string[];
+  checklist: ChecklistItem[];
+  notes: Note[];
+  activity: Activity[];
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
 }
 
 export interface Threshold {
@@ -233,6 +293,7 @@ export interface AppData {
   categories: Category[];
   tags: Tag[];
   proposals: Proposal[];
+  tasks: ActionTask[];
   /** All complexity configuration versions; the highest version is active. */
   scoringVersions: ComplexityConfig[];
   settings: Settings;

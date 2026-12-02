@@ -31,9 +31,23 @@ export interface AnalyticsContext {
 }
 
 export interface Row {
+  /** Unique per row: the proposal id for its current round, `id~rN` for an earlier round. */
+  key: string;
+  /**
+   * The proposal as it stood in this round. For an earlier round the round's dates, outcome and
+   * snapshot are overlaid on the proposal, so every metric reads the same fields.
+   */
   p: Proposal;
+  /** 0 = original, 1+ = refresh rounds. */
+  round: number;
+  /** True for an archived earlier round (not shown on the board or tracker). */
+  historical: boolean;
   /** Employee credited: owner at completion for completed work, current assignee otherwise. */
   ownerId: string;
+  /** Everyone credited with this proposal: the owner plus collaborators. */
+  creditIds: string[];
+  /** Credit is shared with at least one collaborator. */
+  shared: boolean;
   complexity: ProposalComplexity;
   /** Lead time in the configured unit, or null when not computable. */
   leadTime: number | null;
@@ -45,9 +59,36 @@ export interface Row {
   overdue: boolean;
 }
 
+/** One entry per round: archived rounds first (overlaid on the proposal), then the current round. */
+export function expandRounds(p: Proposal): { key: string; p: Proposal; round: number; historical: boolean }[] {
+  const rounds = p.rounds ?? [];
+  const out: { key: string; p: Proposal; round: number; historical: boolean }[] = rounds.map((r, i) => ({
+    key: `${p.id}~r${i}`,
+    round: i,
+    historical: true,
+    p: {
+      ...p,
+      status: 'completed' as const,
+      isRefresh: r.isRefresh,
+      kickoffDate: r.kickoffDate,
+      planningStartDate: r.planningStartDate,
+      dueDate: r.dueDate,
+      completedDate: r.completedDate,
+      completedBy: r.completedBy,
+      collaboratorIds: r.collaboratorIds,
+      partNumber: r.partNumber,
+      complexitySnapshot: r.complexitySnapshot,
+      firstPass: r.firstPass,
+      deliveryException: r.deliveryException,
+    },
+  }));
+  out.push({ key: p.id, round: rounds.length, historical: false, p });
+  return out;
+}
+
 export function buildRows(proposals: Proposal[], ctx: AnalyticsContext): Row[] {
   const catMap = new Map(ctx.categories.map((c) => [c.id, c]));
-  return proposals.map((p) => {
+  return proposals.flatMap(expandRounds).map(({ key, p, round, historical }) => {
     const cat = catMap.get(p.category);
     const complexity = proposalComplexity(p, ctx.config, cat);
     const completed = p.status === 'completed' && isValidISO(p.completedDate);
@@ -80,9 +121,16 @@ export function buildRows(proposals: Proposal[], ctx: AnalyticsContext): Row[] {
       viaException = exceptionApplies;
     }
 
+    const ownerId = completed ? p.completedBy ?? p.assigneeId : p.assigneeId;
+    const creditIds = [ownerId, ...(p.collaboratorIds ?? []).filter((id) => id !== ownerId)];
     return {
+      key,
       p,
-      ownerId: completed ? p.completedBy ?? p.assigneeId : p.assigneeId,
+      round,
+      historical,
+      ownerId,
+      creditIds: [...new Set(creditIds)],
+      shared: creditIds.length > 1,
       complexity,
       leadTime,
       leadTimeIssue,
@@ -106,7 +154,7 @@ export interface Filters {
 }
 
 function matchesDims(r: Row, f: Omit<Filters, 'start' | 'end'>): boolean {
-  if (f.employeeIds.length && !f.employeeIds.includes(r.ownerId)) return false;
+  if (f.employeeIds.length && !f.employeeIds.some((id) => r.creditIds.includes(id))) return false;
   if (f.categoryIds.length && !f.categoryIds.includes(r.p.category)) return false;
   if (f.tiers.length && (!r.complexity.tier || !f.tiers.includes(r.complexity.tier))) return false;
   if (f.refresh === 'original' && r.p.isRefresh) return false;
@@ -135,6 +183,34 @@ export function incomingIn(rows: Row[], f: Filters): Row[] {
 
 export function activeRows(rows: Row[]): Row[] {
   return rows.filter((r) => r.p.status === 'active');
+}
+
+/** Rows for the board and tracker: each proposal's current round only. */
+export function currentRows(rows: Row[]): Row[] {
+  return rows.filter((r) => !r.historical);
+}
+
+/** True when the employee is credited (owner or collaborator). */
+export function credited(r: Row, employeeId: string): boolean {
+  return r.creditIds.includes(employeeId);
+}
+
+/** Per-employee credited counts: a shared proposal counts once for each person credited. */
+export function creditCounts(rows: Row[], employeeIds: string[]): Record<string, number> {
+  const out = Object.fromEntries(employeeIds.map((id) => [id, 0])) as Record<string, number>;
+  for (const r of rows) for (const id of r.creditIds) if (id in out) out[id]++;
+  return out;
+}
+
+/** Contribution split where every proposal counts once: solo work by owner, plus one shared bucket. */
+export function contributionSplit(rows: Row[], employeeIds: string[]): { solo: Record<string, number>; shared: number } {
+  const solo = Object.fromEntries(employeeIds.map((id) => [id, 0])) as Record<string, number>;
+  let shared = 0;
+  for (const r of rows) {
+    if (r.shared) shared++;
+    else if (r.ownerId in solo) solo[r.ownerId]++;
+  }
+  return { solo, shared };
 }
 
 /* ─────────────────────────────── Metrics ─────────────────────────────── */
@@ -228,6 +304,8 @@ export function complexityStats(completed: Row[]): ComplexityStats {
 
 export interface Summary {
   completed: number;
+  shared: number;
+  sharedRate: number | null;
   onTime: OnTimeStats;
   firstPass: FirstPassStats;
   refreshes: number;
@@ -238,8 +316,11 @@ export interface Summary {
 
 export function summarize(completed: Row[]): Summary {
   const refreshes = completed.filter((r) => r.p.isRefresh).length;
+  const shared = completed.filter((r) => r.shared).length;
   return {
     completed: completed.length,
+    shared,
+    sharedRate: pct(shared, completed.length),
     onTime: onTimeStats(completed),
     firstPass: firstPassStats(completed),
     refreshes,

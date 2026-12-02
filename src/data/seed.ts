@@ -1,4 +1,4 @@
-import { addBusinessDays, addDays, diffDays, isWeekend, parseISO } from '../domain/dates';
+import { addBusinessDays, addDays, diffDays, fmtDate, isWeekend, parseISO } from '../domain/dates';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_EMPLOYEES,
@@ -10,14 +10,14 @@ import {
   defaultScoringConfig,
 } from '../domain/defaults';
 import { computeComplexity, emptyComplexity, snapshotFrom } from '../domain/scoring';
-import type { Activity, AppData, CategoryId, ComplexityInputs, ISODate, Note, Proposal, Score } from '../domain/types';
+import type { ActionTask, Activity, AppData, CategoryId, ChecklistItem, ComplexityInputs, Employee, ISODate, Note, Proposal, Score } from '../domain/types';
 
 /**
  * Deterministic synthetic data generator. Same seed + same anchor date → identical dataset.
  * All B&P numbers, part numbers, notes and outcomes are fictional.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const DEFAULT_SEED = 20261202;
 
 function mulberry32(seed: number) {
@@ -207,6 +207,7 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
         dueDate: due,
         completedDate: completed ? completedDate : null,
         completedBy: completed ? assigneeId : null,
+        collaboratorIds: [],
         partNumber: original ? original.partNumber : partNumber(r),
         tagIds: [],
         isRefresh,
@@ -215,6 +216,8 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
         complexitySnapshot: null,
         firstPass: { status: 'accurate' },
         deliveryException: null,
+        rounds: [],
+        checklist: [],
         notes: [],
         activity: [],
         createdAt: stamp(kickoff, r),
@@ -291,6 +294,11 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
     }
   }
 
+  // Extra attributes use their own generator so the base dataset stays identical.
+  const r2 = mulberry32(seed + 7);
+  foldRefreshes(proposals, r2, employees);
+  addCollaborators(proposals, r2, employees.map((e) => e.id));
+
   // Guarantee a realistic handful of overdue active work (oldest kickoffs slip past due).
   const activeOldest = proposals.filter((p) => p.status === 'active').sort((a, b) => a.kickoffDate!.localeCompare(b.kickoffDate!));
   let overdue = activeOldest.filter((p) => p.dueDate! < anchor).length;
@@ -304,11 +312,14 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
     }
   }
 
-  // Bucket ordering: active by due date per assignee; completed by completion date desc.
+  const tasks = seedTasks(anchor, employees);
+
+  // Bucket ordering: active by due date per assignee (miscellaneous items after proposals).
   for (const e of employees) {
     const mine = proposals.filter((p) => p.assigneeId === e.id && p.status === 'active');
     mine.sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
     mine.forEach((p, i) => (p.order = i));
+    tasks.filter((t) => t.assigneeId === e.id && t.status === 'active').forEach((t, i) => (t.order = mine.length + i));
   }
 
   return {
@@ -316,9 +327,161 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
     categories,
     tags: DEFAULT_TAGS.map((t) => ({ ...t })),
     proposals,
+    tasks,
     scoringVersions: [config],
     settings: { ...DEFAULT_SETTINGS, holidays: [] },
     meta: { schemaVersion: SCHEMA_VERSION, seededAt: createdAt, seedAnchor: anchor, seed },
   };
 }
 
+
+/**
+ * Refreshes live on the original record: each refresh archives the previous round and takes over
+ * the card with its own dates and outcome. Generated refreshes that would overlap an unfinished
+ * round of the same proposal are dropped.
+ */
+function foldRefreshes(proposals: Proposal[], r: Rng, employees: Employee[]) {
+  const root = new Map<string, string>();
+  const byId = new Map(proposals.map((p) => [p.id, p]));
+  const refreshes = proposals.filter((p) => p.isRefresh).sort((a, b) => a.kickoffDate!.localeCompare(b.kickoffDate!));
+  const drop = new Set<string>();
+  for (const R of refreshes) {
+    let oid = R.originalId!;
+    while (root.has(oid)) oid = root.get(oid)!;
+    const O = byId.get(oid);
+    drop.add(R.id);
+    if (!O || O.status !== 'completed' || !O.completedDate || O.completedDate >= R.kickoffDate!) continue;
+    root.set(R.id, O.id);
+    O.rounds.push({
+      isRefresh: O.isRefresh,
+      kickoffDate: O.kickoffDate,
+      planningStartDate: O.planningStartDate,
+      dueDate: O.dueDate,
+      completedDate: O.completedDate,
+      completedBy: O.completedBy,
+      collaboratorIds: [...O.collaboratorIds],
+      partNumber: O.partNumber,
+      complexitySnapshot: O.complexitySnapshot,
+      firstPass: O.firstPass,
+      deliveryException: O.deliveryException,
+      archivedAt: R.createdAt,
+    });
+    const actor = employees.find((e) => e.id === R.assigneeId)!.displayName;
+    const newPart = r() < 0.3 ? partNumber(r) : O.partNumber;
+    const acts: Activity[] = [
+      { id: `${R.id}-rf`, at: R.createdAt, actor, type: 'refresh', summary: `Refresh added: requested ${fmtDate(R.kickoffDate, true)}, due ${fmtDate(R.dueDate, true)}` },
+    ];
+    if (newPart !== O.partNumber) {
+      acts.push({ id: `${R.id}-pn`, at: R.createdAt, actor, type: 'partNumber', summary: `Part number changed from ${O.partNumber} to ${newPart}` });
+    }
+    const keep = R.activity.filter((a) => a.type !== 'created');
+    Object.assign(O, {
+      assigneeId: R.assigneeId,
+      status: R.status,
+      isRefresh: true,
+      kickoffDate: R.kickoffDate,
+      planningStartDate: R.planningStartDate,
+      dueDate: R.dueDate,
+      completedDate: R.completedDate,
+      completedBy: R.completedBy,
+      partNumber: newPart,
+      complexity: R.complexity,
+      complexitySnapshot: R.complexitySnapshot,
+      firstPass: R.firstPass,
+      deliveryException: R.deliveryException,
+      tagIds: [...new Set([...O.tagIds.filter((t) => t !== 'tag-material-submitted'), ...R.tagIds])],
+      notes: [...O.notes, ...R.notes.map((n) => ({ ...n, id: `${n.id}-r` }))],
+      activity: [...O.activity, ...acts, ...keep.map((a) => ({ ...a, id: `${a.id}-r` }))].sort((a, b) => a.at.localeCompare(b.at)),
+      updatedAt: R.updatedAt,
+    } satisfies Partial<Proposal>);
+  }
+  for (let i = proposals.length - 1; i >= 0; i--) if (drop.has(proposals[i].id)) proposals.splice(i, 1);
+  for (const p of proposals) p.originalId = null;
+}
+
+/** About one in eight proposals is shared with a teammate (a few with two). */
+function addCollaborators(proposals: Proposal[], r: Rng, employeeIds: string[]) {
+  for (const p of proposals) {
+    if (r() >= 0.13) continue;
+    const others = employeeIds.filter((id) => id !== p.assigneeId);
+    const n = r() < 0.15 ? 2 : 1;
+    p.collaboratorIds = others.sort(() => r() - 0.5).slice(0, n);
+    const last = p.rounds[p.rounds.length - 1];
+    if (last && r() < 0.5) last.collaboratorIds = [...p.collaboratorIds];
+  }
+}
+
+/** Miscellaneous action items (non-proposal work). All fictional. */
+function seedTasks(anchor: ISODate, employees: Employee[]): ActionTask[] {
+  const name = (id: string) => employees.find((e) => e.id === id)?.displayName ?? 'Demo User';
+  const ck = (id: string, items: [string, boolean][]): ChecklistItem[] => items.map(([text, done], i) => ({ id: `${id}-c${i + 1}`, text, done }));
+  const mk = (
+    id: string,
+    title: string,
+    assigneeId: string,
+    o: Partial<ActionTask> & { start: number; due?: number | null; done?: number | null; items?: [string, boolean][]; note?: string },
+  ): ActionTask => {
+    const startDate = addDays(anchor, -o.start);
+    const completedDate = o.done != null ? addDays(anchor, -o.done) : null;
+    const at = `${startDate}T14:00:00.000Z`;
+    return {
+      id,
+      title,
+      details: o.details ?? '',
+      assigneeId,
+      collaboratorIds: o.collaboratorIds ?? [],
+      order: 0,
+      status: completedDate ? 'completed' : 'active',
+      startDate,
+      dueDate: o.due != null ? addDays(anchor, o.due) : null,
+      completedDate,
+      completedBy: completedDate ? assigneeId : null,
+      tagIds: o.tagIds ?? [],
+      checklist: o.items ? ck(id, o.items) : [],
+      notes: o.note ? [{ id: `${id}-n1`, at, author: name(assigneeId), text: o.note, pinned: false }] : [],
+      activity: [
+        { id: `${id}-a1`, at, actor: name(assigneeId), type: 'created', summary: `Action item created for ${name(assigneeId)}` },
+        ...(completedDate ? [{ id: `${id}-a2`, at: `${completedDate}T16:00:00.000Z`, actor: name(assigneeId), type: 'completed' as const, summary: 'Marked complete' }] : []),
+      ],
+      createdAt: at,
+      updatedAt: completedDate ? `${completedDate}T16:00:00.000Z` : at,
+    };
+  };
+  return [
+    mk('task-0001', 'Build B&P Proposal Tracker', 'emp-jay', {
+      start: 30,
+      details: 'Interim tracker for the team while the ISC Hub is finished and connected to the data marts.',
+      collaboratorIds: ['emp-emily'],
+      items: [
+        ['Action Item Board with drag and drop', true],
+        ['Proposal Tracker tabs and CSV import', true],
+        ['Analytics with PDF export', true],
+        ['Live updates for the whole team', false],
+        ['Walk the team through it', false],
+      ],
+      note: 'Demo is live. Collecting feedback this week.',
+    }),
+    mk('task-0002', 'Onboard supplier: Synthetic Castings Co.', 'emp-emily', {
+      start: 9,
+      due: 6,
+      tagIds: ['tag-supplier-onboarding'],
+      items: [
+        ['Send supplier survey', true],
+        ['Collect W-9 and quality certificates', false],
+        ['Submit vendor setup request', false],
+      ],
+    }),
+    mk('task-0003', 'Quarterly pricing database cleanup', 'emp-giselle', {
+      start: 5,
+      due: 12,
+      details: 'Archive stale quotes older than 18 months and flag expiring agreements.',
+      items: [
+        ['Export current price list', true],
+        ['Mark expired quotes', false],
+      ],
+    }),
+    mk('task-0004', 'Train new hire on proposal workflow', 'emp-giselle', { start: 3, due: null, collaboratorIds: ['emp-jay'] }),
+    mk('task-0005', 'Update RFQ email templates', 'emp-emily', { start: 40, done: 26, items: [['Draft new wording', true], ['Review with team', true]] }),
+    mk('task-0006', 'Clean up shared drive folder structure', 'emp-jay', { start: 60, done: 44 }),
+  ];
+}

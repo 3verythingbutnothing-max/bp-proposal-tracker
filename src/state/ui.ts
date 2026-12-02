@@ -13,10 +13,15 @@ export interface BoardFilters {
   categoryIds: CategoryId[];
   tagIds: string[];
   tiers: (TierCode | 'none')[];
-  refresh: RefreshMode;
+  refresh: BoardKind;
   due: 'any' | 'overdue' | 'week' | 'next14' | 'none';
+  sort: BoardSort;
   showCompleted: 'collapsed' | 'expanded';
 }
+
+/** Board type filter: everything, original proposals, refreshes, or miscellaneous action items. */
+export type BoardKind = RefreshMode | 'misc';
+export type BoardSort = 'manual' | 'due-asc' | 'due-desc' | 'start-asc' | 'start-desc' | 'complexity-desc' | 'complexity-asc';
 
 export interface AnalyticsState {
   kind: PeriodKind;
@@ -53,13 +58,14 @@ interface UIState {
   route: Route;
   drawerId: string | null;
   records: RecordsView | null;
-  newProposal: { assigneeId?: string; category?: CategoryId } | null;
+  newProposal: { assigneeId?: string; category?: CategoryId; kind?: 'proposal' | 'misc' } | null;
   refreshFrom: string | null;
   toasts: Toast[];
   board: BoardFilters;
   analytics: AnalyticsState | null;
   disclaimerOpen: boolean;
   searchOpen: boolean;
+  identityOpen: boolean;
 }
 
 export const EMPTY_BOARD_FILTERS: BoardFilters = {
@@ -70,6 +76,7 @@ export const EMPTY_BOARD_FILTERS: BoardFilters = {
   tiers: [],
   refresh: 'all',
   due: 'any',
+  sort: 'manual',
   showCompleted: 'collapsed',
 };
 
@@ -91,6 +98,7 @@ let state: UIState = {
   analytics: null,
   disclaimerOpen: false,
   searchOpen: false,
+  identityOpen: false,
 };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());

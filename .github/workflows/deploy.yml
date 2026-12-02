@@ -30,6 +30,9 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+        env:
+          # Live team sync server (repository variable SYNC_URL). Empty → browser-only demo.
+          VITE_SYNC_URL: ${{ vars.SYNC_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

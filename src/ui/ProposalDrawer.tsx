@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffDays, fmtDate, fmtDateTime, isValidISO, relativeDays } from '../domain/dates';
 import { CORRECTION_REASONS, EXCEPTION_REASONS, TAG_SWATCH } from './uiConstants';
 import { computeComplexity } from '../domain/scoring';
-import type { CategoryId, ComplexityInputs, Proposal } from '../domain/types';
+import type { Activity, CategoryId, ComplexityInputs, Note, Proposal } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useRows } from '../state/store';
 import { closeProposal, openProposal, setUI, toast } from '../state/ui';
@@ -22,6 +22,7 @@ import {
 import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, TierBadge, cx, usePopover } from './primitives';
 import { TagPicker } from './TagPicker';
 import { SlideIndicator, useSlideIndicator } from './slide';
+import { ChecklistEditor, CollaboratorPicker } from './WorkItemParts';
 
 type Tab = 'details' | 'complexity' | 'performance' | 'notes' | 'activity';
 
@@ -53,15 +54,14 @@ export function ProposalDrawer({ id }: { id: string | null }) {
 function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab) => void }) {
   const L = useLookups();
   const rows = useRows();
-  const row = rows.find((r) => r.p.id === p.id);
+  const row = rows.find((r) => r.key === p.id);
   const cat = L.catById.get(p.category);
   const today = new Date().toISOString().slice(0, 10);
   const more = usePopover();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const original = p.originalId ? store.get(p.originalId) : undefined;
-  const allProposals = useData((d) => d.proposals);
   const tabSlide = useSlideIndicator<HTMLElement>(tab);
-  const refreshes = useMemo(() => allProposals.filter((x) => x.originalId === p.id), [allProposals, p.id]);
+  const roundNo = p.rounds?.length ?? 0;
 
   return (
     <div className="drawer-inner">
@@ -76,23 +76,32 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
               </span>
               {p.isRefresh && (
                 <span className="mini-flag">
-                  <IconRefresh size={13} /> Refresh
+                  <IconRefresh size={13} /> {roundNo > 1 ? `Refresh #${roundNo}` : 'Refresh'}
                 </span>
               )}
               <TierBadge tier={row?.complexity.tier ?? null} tiers={L.config.tiers} showLabel incomplete />
             </div>
           </div>
           <div className="drawer-actions">
-            <Button variant={p.status === 'completed' ? 'secondary' : 'primary'} icon={p.status === 'completed' ? <IconRefresh size={16} /> : <IconCheck size={16} />} onClick={() => toggleComplete(p.id)}>
-              {p.status === 'completed' ? 'Reopen' : 'Complete'}
-            </Button>
+            {p.status === 'completed' ? (
+              <>
+                <Button variant="primary" icon={<IconRefresh size={16} />} onClick={() => setUI({ refreshFrom: p.id })}>
+                  Add refresh
+                </Button>
+                <Button onClick={() => toggleComplete(p.id)}>Reopen</Button>
+              </>
+            ) : (
+              <Button variant="primary" icon={<IconCheck size={16} />} onClick={() => toggleComplete(p.id)}>
+                Complete
+              </Button>
+            )}
             <IconButton label="More actions" onClick={more.toggle}>
               <IconDots />
             </IconButton>
             <Popover anchor={more.anchor} open={more.open} onClose={more.close} align="end" width={230}>
               <div className="menu">
                 <button type="button" className="menu-item" disabled={p.status !== 'completed'} onClick={() => { more.close(); setUI({ refreshFrom: p.id }); }}>
-                  <IconRefresh size={16} /> Create refresh
+                  <IconRefresh size={16} /> Add refresh{p.status !== 'completed' ? ' (once complete)' : ''}
                 </button>
                 <button type="button" className="menu-item" onClick={() => { more.close(); void navigator.clipboard?.writeText(p.bpNumber); toast('B&P number copied'); }}>
                   <IconCopy size={16} /> Copy B&P number
@@ -107,19 +116,12 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
             </IconButton>
           </div>
         </div>
-        {(original || refreshes.length > 0) && (
+        {original && (
           <div className="link-row">
             <IconLink size={15} />
-            {original && (
-              <button type="button" className="link-btn" onClick={() => openProposal(original.id)}>
-                Refresh of {original.bpNumber} (completed {fmtDate(original.completedDate, true)})
-              </button>
-            )}
-            {refreshes.map((r) => (
-              <button key={r.id} type="button" className="link-btn" onClick={() => openProposal(r.id)}>
-                Refresh kicked off {fmtDate(r.kickoffDate, true)} ({r.status})
-              </button>
-            ))}
+            <button type="button" className="link-btn" onClick={() => openProposal(original.id)}>
+              Imported as a refresh of {original.bpNumber} (completed {fmtDate(original.completedDate, true)})
+            </button>
           </div>
         )}
         <nav ref={tabSlide.ref} className="drawer-tabs" role="tablist" aria-label="Proposal sections">
@@ -258,22 +260,17 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
         )}
       </div>
       {dateWarn && <div className="inline-warn">{dateWarn}</div>}
+      <Field label="Collaborators" hint="Collaborators share credit for this proposal in analytics.">
+        <CollaboratorPicker employees={L.employees} ownerId={p.assigneeId} value={p.collaboratorIds} onChange={(collaboratorIds) => up({ collaboratorIds })} />
+      </Field>
       <Field label="Tags">
         <TagPicker tags={L.tags} value={p.tagIds} onChange={(tagIds) => up({ tagIds })} onCreate={(name) => store.addTag(name, TAG_SWATCH)} />
       </Field>
-      <div className="refresh-box">
-        <label className="toggle">
-          <input type="checkbox" checked={p.isRefresh} onChange={(e) => up({ isRefresh: e.target.checked })} />
-          <span className="toggle-track" aria-hidden="true">
-            <span className="toggle-thumb" />
-          </span>
-          <span>Refresh</span>
-        </label>
-        <span className="muted">Keeps the Refresh tag in sync.</span>
-        {p.isRefresh && (
-          <OriginalPicker p={p} />
-        )}
-      </div>
+      <section className="drawer-section">
+        <h3>Checklist</h3>
+        <StoreChecklist id={p.id} items={p.checklist} />
+      </section>
+      <RefreshHistory p={p} />
       <section className="note-preview">
         <div className="section-row">
           <h3>Latest note</h3>
@@ -297,22 +294,64 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
   );
 }
 
-function OriginalPicker({ p }: { p: Proposal }) {
-  const all = useData((d) => d.proposals);
-  const candidates = useMemo(() => all.filter((x) => x.bpNumber === p.bpNumber && x.id !== p.id && x.status === 'completed'), [all, p.bpNumber, p.id]);
-  if (!candidates.length) return <span className="muted">No completed proposal with this B&P to link.</span>;
+export function StoreChecklist({ id, items }: { id: string; items: Proposal['checklist'] }) {
   return (
-    <label className="inline-field">
-      <span>Original</span>
-      <select className="input input-sm" value={p.originalId ?? ''} onChange={(e) => store.updateProposal(p.id, { originalId: e.target.value || null })}>
-        <option value="">Not linked</option>
-        {candidates.map((c) => (
-          <option key={c.id} value={c.id}>
-            Completed {fmtDate(c.completedDate, true)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <ChecklistEditor
+      items={items ?? []}
+      onAdd={(text) => store.addChecklistItem(id, text)}
+      onToggle={(itemId) => store.toggleChecklistItem(id, itemId)}
+      onEdit={(itemId, text) => store.editChecklistItem(id, itemId, text)}
+      onRemove={(itemId) => {
+        store.removeChecklistItem(id, itemId);
+        undoable('Checklist item removed');
+      }}
+    />
+  );
+}
+
+/** Every round of this proposal: the original, then each refresh, newest last. */
+function RefreshHistory({ p }: { p: Proposal }) {
+  const L = useLookups();
+  const rounds = p.rounds ?? [];
+  const name = (id: string | null) => L.empById.get(id ?? '')?.displayName ?? '—';
+  const label = (i: number) => (i === 0 ? 'Original' : `Refresh${rounds.length + 1 > 2 ? ` #${i}` : ''}`);
+  return (
+    <section className="drawer-section">
+      <div className="section-row">
+        <h3>Refreshes</h3>
+        <Button size="sm" icon={<IconRefresh size={15} />} disabled={p.status !== 'completed'} onClick={() => setUI({ refreshFrom: p.id })}>
+          Add refresh
+        </Button>
+      </div>
+      {!rounds.length ? (
+        <p className="muted small">
+          {p.status === 'completed'
+            ? 'No refreshes yet. When the customer asks for one, click Add refresh: this card comes back to the board with the new dates.'
+            : 'No refreshes yet. Add refresh becomes available once this proposal is complete.'}
+        </p>
+      ) : (
+        <ol className="round-list">
+          {rounds.map((r, i) => (
+            <li key={i} className="round-item">
+              <span className="round-label">{label(i)}</span>
+              <span>
+                Requested {fmtDate(r.kickoffDate, true)} · due {fmtDate(r.dueDate, true)} · completed {fmtDate(r.completedDate, true)} by {name(r.completedBy)}
+                {r.dueDate && r.completedDate && r.completedDate > r.dueDate && <span className="round-late">{r.deliveryException ? ' · late (exception)' : ' · late'}</span>}
+              </span>
+              {r.partNumber && <span className="mono muted small">PN {r.partNumber}</span>}
+            </li>
+          ))}
+          <li className="round-item is-current">
+            <span className="round-label">{label(rounds.length)} · current</span>
+            <span>
+              Requested {fmtDate(p.kickoffDate, true)} · due {fmtDate(p.dueDate, true)}
+              {p.status === 'completed' ? ` · completed ${fmtDate(p.completedDate, true)}` : ' · in progress'}
+            </span>
+            {p.partNumber && <span className="mono muted small">PN {p.partNumber}</span>}
+          </li>
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -399,7 +438,7 @@ function PerformanceTab({ p }: { p: Proposal }) {
   const L = useLookups();
   const rows = useRows();
   const settings = useData((d) => d.settings);
-  const row = rows.find((r) => r.p.id === p.id);
+  const row = rows.find((r) => r.key === p.id);
   const [excReason, setExcReason] = useState(EXCEPTION_REASONS[0]);
   const [excOther, setExcOther] = useState('');
   const [excNotes, setExcNotes] = useState(p.deliveryException?.notes ?? '');
@@ -545,12 +584,12 @@ function PerformanceTab({ p }: { p: Proposal }) {
 
 /* ───────────── Notes ───────────── */
 
-function NotesTab({ p }: { p: Proposal }) {
+export function NotesTab({ p }: { p: { id: string; notes: Note[] } }) {
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const user = useData((d) => d.settings.simulatedUser);
+  const user = store.actor();
   const notes = [...p.notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at.localeCompare(a.at));
   const add = () => {
     if (!text.trim()) return;
@@ -565,14 +604,14 @@ function NotesTab({ p }: { p: Proposal }) {
           rows={3}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="What’s the latest? Teammates covering this proposal will see it."
+          placeholder="What’s the latest? Teammates will see it right away."
           aria-label="New note"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) add();
           }}
         />
         <div className="composer-foot">
-          <span className="muted small">Posting as {user} (simulated) · ⌘↵ to post</span>
+          <span className="muted small">Posting as {user} · ⌘↵ to post</span>
           <Button variant="primary" size="sm" disabled={!text.trim()} onClick={add}>
             Add note
           </Button>
@@ -636,7 +675,7 @@ function NotesTab({ p }: { p: Proposal }) {
 
 /* ───────────── Activity ───────────── */
 
-function ActivityTab({ p }: { p: Proposal }) {
+export function ActivityTab({ p }: { p: { activity: Activity[] } }) {
   const items = [...p.activity].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <ol className="timeline">

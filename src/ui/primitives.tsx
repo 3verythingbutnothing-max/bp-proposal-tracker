@@ -362,6 +362,64 @@ export function MultiSelect<T extends string>({
   );
 }
 
+/** Single-choice dropdown styled like MultiSelect (used for Due and Sort filters). */
+export function SingleSelect<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  defaultValue,
+  icon,
+  width = 240,
+}: {
+  label: string;
+  options: Option<T>[];
+  value: T;
+  onChange: (v: T) => void;
+  /** The "no filter" value; anything else highlights the button. */
+  defaultValue: T;
+  icon?: ReactNode;
+  width?: number;
+}) {
+  const pop = usePopover();
+  const current = options.find((o) => o.value === value);
+  return (
+    <>
+      <button type="button" className={cx('filter-btn', value !== defaultValue && 'is-active')} onClick={pop.toggle} aria-haspopup="listbox" aria-expanded={pop.open}>
+        {icon}
+        <span className="filter-label">{label}</span>
+        <span className="filter-value">{current?.label ?? ''}</span>
+        <IconChevronDown size={16} />
+      </button>
+      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} width={width}>
+        <div className="option-list" role="listbox" aria-label={label}>
+          {options.map((o) => {
+            const on = o.value === value;
+            return (
+              <button
+                type="button"
+                key={o.value}
+                role="option"
+                aria-selected={on}
+                className={cx('option option-single', on && 'is-on')}
+                onClick={() => {
+                  onChange(o.value);
+                  pop.close();
+                }}
+              >
+                <span className="radio-dot" aria-hidden="true" />
+                {o.color && <span className="opt-swatch" style={{ background: o.color }} />}
+                <span className="opt-label">{o.label}</span>
+                {o.hint && <span className="opt-hint">{o.hint}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </Popover>
+    </>
+  );
+}
+
 export function Segmented<T extends string>({ options, value, onChange, label, size = 'md' }: { options: Option<T>[]; value: T; onChange: (v: T) => void; label: string; size?: 'sm' | 'md' }) {
   const slide = useSlideIndicator<HTMLDivElement>(value);
   return (

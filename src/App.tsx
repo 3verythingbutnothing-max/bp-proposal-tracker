@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate } from './domain/dates';
 import { useLookups } from './state/hooks';
-import { store, useData, useStore } from './state/store';
-import { dismissToast, navigate, openProposal, setUI, toast, useUI } from './state/ui';
+import { setLocalUser, store, useData, useLocalUser, useStore } from './state/store';
+import { dismissToast, openProposal, setUI, toast, useUI } from './state/ui';
 import { IconPlus, IconSearch, IconUndo, IconX } from './ui/icons';
 import { Button, CategoryChip, Modal, Portal, cx } from './ui/primitives';
 import { ProposalDrawer } from './ui/ProposalDrawer';
 import { SlideIndicator, useSlideIndicator } from './ui/slide';
-import { NewProposalModal, RefreshModal } from './ui/NewProposalModal';
+import { AddRefreshModal, NewActionModal } from './ui/NewActionModal';
+import { TaskDrawer } from './ui/TaskDrawer';
 import { RecordsDrawer } from './ui/RecordsDrawer';
 import { Overview } from './pages/Overview';
 import { Board } from './pages/Board';
@@ -86,6 +87,7 @@ export function App() {
 
 function DemoBanner() {
   const open = useUI((s) => s.disclaimerOpen);
+  const shared = useStore((s) => s.live !== 'local');
   return (
     <>
       <div className="demo-banner" role="note">
@@ -99,7 +101,13 @@ function DemoBanner() {
         <div className="prose">
           <p>This application contains synthetic demonstration data and is not an officially deployed Leonardo DRS system. It is not approved, deployed, or endorsed by Leonardo DRS.</p>
           <p>All proposal records, B&P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
-          <p>Data is stored only in this browser (IndexedDB). It is not shared with other users or sent to any server. The simulated user name used for notes is not an authenticated identity.</p>
+          {shared ? (
+            <p>
+              Everyone who opens this site shares one live workspace: changes appear for all users within a second. Data is stored on a Cloudflare server, there is no login, and anyone with the link can view and edit it. <b>Do not enter real B&P numbers, part numbers, supplier, customer or employee performance data</b> until an approved DRS system replaces this demo. Names on notes are self-reported, not authenticated.
+            </p>
+          ) : (
+            <p>Data is stored only in this browser (IndexedDB). It is not shared with other users or sent to any server. The name used for notes is not an authenticated identity.</p>
+          )}
           <p>This is a temporary website, built to fit more easily into our current workflow while the full ISC Hub is still being finished, launched, and connected to the data marts.</p>
           <p className="disclaimer-contact">
             <strong>
@@ -116,7 +124,21 @@ function TopBar({ page }: { page: string }) {
   const navSlide = useSlideIndicator<HTMLElement>(page);
   const saveState = useStore((s) => s.saveState);
   const canUndo = useStore((s) => s.canUndo);
-  const user = useData((d) => d.settings.simulatedUser);
+  const live = useStore((s) => s.live);
+  const online = useStore((s) => s.online);
+  const fallbackUser = useData((d) => d.settings.simulatedUser);
+  const localUser = useLocalUser();
+  const user = localUser || fallbackUser;
+  const liveTip =
+    live === 'live'
+      ? `Live: changes appear for everyone instantly${online > 1 ? ` · ${online} people online` : ''}`
+      : live === 'connecting'
+        ? 'Connecting to the shared workspace…'
+        : live === 'offline'
+          ? 'Offline: changes are kept on this device and sent when the connection returns'
+          : saveState === 'error'
+            ? 'Could not save to this browser'
+            : 'Saved in this browser';
   return (
     <header className="topbar">
       <a className="brand" href="#/overview" aria-label="B&P Proposal Tracker — Overview">
@@ -153,11 +175,18 @@ function TopBar({ page }: { page: string }) {
         >
           <IconUndo size={18} />
         </button>
-        <span className={cx('save-dot', `is-${saveState}`)} data-tip={saveState === 'error' ? 'Could not save to this browser' : 'Saved in this browser'} aria-label={saveState === 'saving' ? 'Saving' : saveState === 'error' ? 'Save failed' : 'Saved locally'} role="status" />
+        {live === 'local' ? (
+          <span className={cx('save-dot', `is-${saveState}`)} data-tip={liveTip} aria-label={saveState === 'saving' ? 'Saving' : saveState === 'error' ? 'Save failed' : 'Saved locally'} role="status" />
+        ) : (
+          <span className={cx('live-pill', `is-${live}`)} data-tip={liveTip} role="status" aria-label={liveTip}>
+            <span className="live-dot" aria-hidden="true" />
+            <span className="live-text">{live === 'live' ? (online > 1 ? `${online} online` : 'Live') : live === 'offline' ? 'Offline' : 'Connecting'}</span>
+          </span>
+        )}
         <Button variant="primary" icon={<IconPlus size={17} />} onClick={() => setUI({ newProposal: {} })}>
-          New Proposal
+          New Action
         </Button>
-        <button type="button" className="user-chip" onClick={() => navigate('config', { section: 'analytics' })} data-tip="Simulated demo user (not authenticated)">
+        <button type="button" className="user-chip" onClick={() => setUI({ identityOpen: true })} data-tip="Your name on notes and activity (not a login)">
           <span className="user-avatar">{user.slice(0, 1).toUpperCase()}</span>
           <span className="user-name">{user}</span>
         </button>
@@ -175,11 +204,67 @@ function GlobalLayers() {
   return (
     <>
       <RecordsDrawer view={records} onClose={() => setUI({ records: null })} />
-      <ProposalDrawer id={drawerId} />
-      <NewProposalModal open={!!np} preset={np ?? {}} onClose={() => setUI({ newProposal: null })} />
-      <RefreshModal originalId={refreshFrom} onClose={() => setUI({ refreshFrom: null })} />
+      <ProposalDrawer id={drawerId?.startsWith('task-') ? null : drawerId} />
+      <TaskDrawer id={drawerId?.startsWith('task-') ? drawerId : null} />
+      <NewActionModal open={!!np} preset={np ?? {}} onClose={() => setUI({ newProposal: null })} />
+      <AddRefreshModal proposalId={refreshFrom} onClose={() => setUI({ refreshFrom: null })} />
       {searchOpen && <GlobalSearch onClose={() => setUI({ searchOpen: false })} />}
+      <IdentityModal />
     </>
+  );
+}
+
+/** Asks once per browser who is using it, so notes and activity carry the right name. */
+function IdentityModal() {
+  const L = useLookups();
+  const live = useStore((s) => s.live);
+  const localUser = useLocalUser();
+  const open = useUI((s) => s.identityOpen);
+  const disclaimer = useUI((s) => s.disclaimerOpen);
+  const [other, setOther] = useState('');
+  // First visit to the shared workspace: ask once (after the disclaimer is closed).
+  useEffect(() => {
+    if (live !== 'local' && !localUser && !disclaimer) setUI({ identityOpen: true });
+  }, [live, localUser, disclaimer]);
+  const choose = (name: string) => {
+    if (!name.trim()) return;
+    setLocalUser(name);
+    setUI({ identityOpen: false });
+    toast(`Notes and activity from this browser will show ${name.trim()}`);
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!localUser) setLocalUser('Guest');
+        setUI({ identityOpen: false });
+      }}
+      title="Who's using this browser?"
+      width={480}
+    >
+      <div className="stack-lg">
+        <p className="muted">Your name goes on the notes and activity you add, so teammates know who changed what. This isn't a login, and you can change it any time.</p>
+        <div className="emp-choice">
+          {L.activeEmployees.map((e) => (
+            <button key={e.id} type="button" className={cx('emp-option', localUser === e.displayName && 'is-on')} style={{ ['--emp' as string]: e.color }} onClick={() => choose(e.displayName)}>
+              {e.displayName}
+            </button>
+          ))}
+        </div>
+        <form
+          className="identity-other"
+          onSubmit={(e) => {
+            e.preventDefault();
+            choose(other);
+          }}
+        >
+          <input className="input" value={other} onChange={(e) => setOther(e.target.value)} placeholder="Someone else? Type your name" aria-label="Your name" />
+          <Button type="submit" disabled={!other.trim()}>
+            Use this name
+          </Button>
+        </form>
+      </div>
+    </Modal>
   );
 }
 

@@ -9,9 +9,13 @@ One application in place of three separate tools: the Microsoft Teams action-ite
 | Area | Highlights |
 |---|---|
 | **Overview** | Six KPIs: active, due this week, overdue, completed this month, on-time and first-pass (YTD). Workload by employee and category, active proposals by category, overdue and upcoming lists, high-complexity work in flight, recent activity. Every number opens the matching filtered records. |
-| **Action Item Board** | A bucket per employee in their colour, with active and overdue counts and Add Task. Drag to reorder or reassign; drag bucket headers to reorder buckets. The completion checkbox comes with an undo toast. Each bucket has a collapsible Completed Tasks section with reopen. Filters cover employee, category, tag, tier, due window and originals vs refreshes, plus search across B&P, part number and notes. Click a name or avatar to change display name, initials or colour. |
+| **Action Item Board** | A bucket per employee in their colour, with active and overdue counts and Add Task. Proposals and miscellaneous action items share the buckets. Drag to reorder or reassign; drag bucket headers to reorder buckets. The completion checkbox comes with an undo toast. Each bucket has a collapsible Completed Tasks section with reopen. Filters cover employee, category, tag, tier and due window; a type slider switches between All, Originals, Refreshes and Miscellaneous; Sort orders cards by due date, kickoff or complexity (either direction) or your own drag order. Search covers B&P, part number, titles, notes and checklists. Part numbers are editable on the card. Cards show collaborators and checklist progress. |
+| **New Action** | One button for all new work. The slider defaults to **New proposal**; slide to **Miscellaneous** for non-proposal work (onboarding a supplier, building a tool) with a title, details, owner, collaborators, tags, optional dates and a checklist. |
+| **Refreshes** | A refresh goes on the existing card: open the completed proposal and click **Add refresh**, enter the date it was requested and the new due date, and optionally a new part number or owner. The card returns to the board; the finished round is kept, so its on-time, accuracy and complexity results still count, and analytics count each completed refresh round. Part number changes are logged in the activity. |
+| **Collaborators** | Any proposal or action item can list teammates who share it. Each person listed is credited in full in Individual analytics and per-person charts; team totals count the proposal once, and a yellow **Shared** slice shows how many (and what share) were shared. |
+| **Live team workspace** | With the sync server configured, everyone who opens the site works on the same data. Changes (completions, moves, notes, new items) appear for everyone within about a second, like Teams. The header shows Live and how many people are online. There is no login; each browser picks a name once for notes and activity. |
 | **Proposal Tracker** | Spares, Repairs, Production and Commercial Nuclear tabs, each with the columns specified for it in the brief. Inline editing of dates, owner, part number, scores (definitions shown in the picker) and Range BOMs. Click a weighted score for its full breakdown. Also: frozen B&P column, sticky headers, resizable and hideable columns, extra columns (tags, refresh, raw and adjusted OTD, exception, first-pass, lead time, original), density toggle, sorting, filters, multi-select bulk reassign, tag and complete, CSV export, and CSV import with mapping, preview, validation and duplicate checks. |
-| **Proposal drawer** | Details, Complexity (a live 1–5 scorer with definitions, weighted contributions, Range BOM points and a tier scale), Performance (raw and adjusted on-time, delivery exceptions, first-pass accuracy, lead time), Notes (timestamped, pinned, edited, copied) and the automatic Activity history. Also create-refresh and delete. |
+| **Proposal drawer** | Details (with collaborators, checklist and refresh history), Complexity (a live 1–5 scorer with definitions, weighted contributions, Range BOM points and a tier scale), Performance (raw and adjusted on-time, delivery exceptions, first-pass accuracy, lead time), Notes (timestamped, pinned, edited, copied) and the automatic Activity history. Also Add refresh and delete. |
 | **Analytics: Team** | Month, YTD, full-year and custom periods; employee, category, tier and refresh filters; comparison with the previous equivalent period, shown only when the data covers it. Category mix, individual contribution, contribution by category (four donuts), on-time and first-pass donuts, a side-by-side comparison with complexity context, lead time min/avg/max (calendar or business days), volume (grouped or stacked), refresh analysis and complexity mix. Year trends: demand vs completion, monthly completions by employee, monthly category volume, and performance trends. Chart segments and counts drill down to the underlying records. |
 | **PDF reports** | **Download PDF** on Analytics saves the view you're looking at (Team, or one person's Individual view) for the selected period and filters. It's a landscape Letter report with a header, the demonstration disclaimer and page numbers, laid out at desktop width even when exported from a phone. |
 | **Analytics: Individual** | Employee selector; seven KPIs including active workload; volume, category mix, refreshes, complexity mix, on-time with exception detail, first-pass, lead time, monthly trends, and a filterable proposal history. |
@@ -36,22 +40,35 @@ Weights: Line Items 40, Commodity 15, Supplier 5, Obsolescence 35, Other Enginee
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 95 unit, workflow and regression tests
+npm test           # 98 unit, workflow and regression tests
 npm run build      # static site in dist/
 ```
 
-Requires Node 20 or later. The first load generates the deterministic synthetic dataset (about 350 proposals over 14 months), anchored to today's date, and saves it in the browser's IndexedDB. **Configuration → Data management → Reset** regenerates it.
+Requires Node 20 or later. The first load generates the deterministic synthetic dataset (about 300 proposals with their refresh rounds over 14 months, plus a few miscellaneous action items), anchored to today's date. **Configuration → Data management → Reset** regenerates it.
+
+### Live sync server (optional)
+
+`server/` is a Cloudflare Worker with one Durable Object that stores the shared dataset and relays changes over WebSockets.
+
+```bash
+cd server && npm install
+npm run dev        # local server on http://127.0.0.1:8799
+npm run deploy     # deploys to your Cloudflare account (wrangler login first)
+```
+
+Point the app at it with `VITE_SYNC_URL` (for local development, put `VITE_SYNC_URL=http://127.0.0.1:8799` in `.env.development.local`). Without it, data stays in each browser. Allowed browser origins are set in `server/wrangler.jsonc`.
 
 ## Hosting and updates
 
-`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. To update the hosted demo, commit to `main` and push; the workflow redeploys automatically. If a push does not start a run, deploy manually from the repository's **Actions → Test, build and deploy to GitHub Pages → Run workflow**, or run `gh workflow run deploy.yml`.
+`.github/workflows/deploy.yml` type-checks, runs the tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. The repository variable `SYNC_URL` (Settings → Secrets and variables → Actions → Variables) turns on the live team workspace; leave it unset for a browser-only demo. To update the hosted demo, commit to `main` and push; the workflow redeploys automatically. If a push does not start a run, deploy manually from the repository's **Actions → Test, build and deploy to GitHub Pages → Run workflow**, or run `gh workflow run deploy.yml`.
 
 The site uses relative asset paths and hash routes, so it works under `/<repo>/` and survives page refreshes.
 
 ## Important limitations
 
-- **Browser-local data only.** GitHub Pages is static hosting. Each visitor's changes live in their own browser (IndexedDB) and are not shared or synchronised. This is not a multi-user system.
-- **No authentication.** The "user" shown on notes is a simulated name set in Configuration, not an identity.
+- **Shared data has no login.** With the sync server on, anyone with the link can view and change everything, and the data is stored on Cloudflare. Use synthetic data only until an approved DRS system with sign-in replaces this demo. Without the sync server, each browser keeps its own copy (IndexedDB).
+- **Names are self-reported.** The name on notes and activity is chosen per browser, not an authenticated identity.
+- **Conflicts are last-write-wins per record.** If two people edit the same proposal at the same moment, the later save wins; edits to different proposals never conflict.
 - **CSV, not .xlsx.** Import reads CSV or TSV (Excel → Save As → CSV UTF-8, one file per category sheet). Exports are UTF-8 CSV with a BOM, so Excel opens them directly.
 - **Drag and drop uses the HTML5 API**, which works with a mouse. On touch devices, reassign from the proposal drawer.
 - Reporting uses calendar years. A fiscal-year offset is not implemented.

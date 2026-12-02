@@ -17,7 +17,7 @@ describe('single source of truth workflows', () => {
   it('a proposal created once appears in the bucket, the category tracker and active workload', () => {
     const id = store.createProposal({ bpNumber: 'B&P-T-0001', category: 'repairs', assigneeId: 'emp-jay', dueDate: today });
     const rows = store.rows(today);
-    const row = rows.find((r) => r.p.id === id)!;
+    const row = rows.find((r) => r.key === id)!;
     expect(row.p.status).toBe('active');
     expect(rows.filter((r) => r.p.category === 'repairs').some((r) => r.p.id === id)).toBe(true);
     const bucket = rows.filter((r) => r.p.assigneeId === 'emp-jay' && r.p.status === 'active');
@@ -79,27 +79,78 @@ describe('single source of truth workflows', () => {
     expect(store.get(id)!.isRefresh).toBe(true);
   });
 
-  it('creating a refresh preserves the original and links a new record with the same B&P', () => {
-    const original = store.data.proposals.find((p) => p.status === 'completed' && !p.isRefresh)!;
+  it('adding a refresh reuses the same card and archives the finished round', () => {
+    const original = store.data.proposals.find((p) => p.status === 'completed' && p.rounds.length === 0 && p.complexitySnapshot)!;
     const snapshotBefore = JSON.stringify(original.complexitySnapshot);
-    const id = store.createRefresh(original.id, { assigneeId: 'emp-giselle', kickoffDate: today, dueDate: null })!;
-    const r = store.get(id)!;
-    expect(r.id).not.toBe(original.id);
-    expect(r.bpNumber).toBe(original.bpNumber);
-    expect(r.isRefresh).toBe(true);
-    expect(r.originalId).toBe(original.id);
+    const count = store.data.proposals.length;
+    const ok = store.addRefresh(original.id, { requestedDate: today, dueDate: '2099-01-15', partNumber: 'NEW-123' });
+    expect(ok).toBe(true);
+    expect(store.data.proposals.length).toBe(count); // no new card
+    const r = store.get(original.id)!;
     expect(r.status).toBe('active');
-    const o = store.get(original.id)!;
-    expect(o.status).toBe('completed');
-    expect(JSON.stringify(o.complexitySnapshot)).toBe(snapshotBefore);
+    expect(r.isRefresh).toBe(true);
+    expect(r.tagIds).toContain('tag-refresh');
+    expect(r.kickoffDate).toBe(today);
+    expect(r.dueDate).toBe('2099-01-15');
+    expect(r.partNumber).toBe('NEW-123');
+    expect(r.rounds).toHaveLength(1);
+    expect(JSON.stringify(r.rounds[0].complexitySnapshot)).toBe(snapshotBefore);
+    expect(r.rounds[0].completedDate).toBe(original.completedDate);
+    expect(r.activity.some((a) => a.type === 'partNumber' && a.summary.includes('NEW-123'))).toBe(true);
+    // The archived round still counts as a completed proposal in analytics.
+    const rows = store.rows(today).filter((x) => x.p.id === original.id);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].historical).toBe(true);
+    expect(rows[0].p.status).toBe('completed');
+    store.undo();
+    expect(store.get(original.id)!.status).toBe('completed');
+    expect(store.get(original.id)!.rounds).toHaveLength(0);
+  });
+
+  it('logs part number changes in the activity', () => {
+    const p = store.data.proposals.find((x) => x.status === 'active')!;
+    store.updateProposal(p.id, { partNumber: 'PN-CHANGED-1' });
+    const last = store.get(p.id)!.activity.at(-1)!;
+    expect(last.type).toBe('partNumber');
+    expect(last.summary).toContain('PN-CHANGED-1');
+  });
+
+  it('miscellaneous action items share buckets with proposals and support checklists', () => {
+    const id = store.createTask({ title: 'Build B&P Proposal Tracker', assigneeId: 'emp-jay' });
+    const items = store.boardItems('emp-jay');
+    expect(items.at(-1)!.item.id).toBe(id);
+    store.moveItem(id, 'emp-jay', 0);
+    expect(store.boardItems('emp-jay')[0].item.id).toBe(id);
+    store.addChecklistItem(id, 'Draft layout');
+    const ck = store.getTask(id)!.checklist[0];
+    store.toggleChecklistItem(id, ck.id);
+    expect(store.getTask(id)!.checklist[0].done).toBe(true);
+    store.moveItem(id, 'emp-emily', 1);
+    expect(store.getTask(id)!.assigneeId).toBe('emp-emily');
+    store.completeTask(id);
+    expect(store.getTask(id)!.status).toBe('completed');
+    // Never part of proposal analytics.
+    expect(store.rows(today).some((r) => r.p.id === id)).toBe(false);
+  });
+
+  it('collaborators share credit and the owner is never a collaborator', () => {
+    const p = store.data.proposals.find((x) => x.status === 'active' && x.collaboratorIds.length === 0)!;
+    store.updateProposal(p.id, { collaboratorIds: [p.assigneeId, 'emp-giselle', 'emp-jay'].filter((x, i, a) => a.indexOf(x) === i) });
+    const saved = store.get(p.id)!;
+    expect(saved.collaboratorIds).not.toContain(saved.assigneeId);
+    store.completeProposal(p.id);
+    const row = store.rows(today).find((r) => r.key === p.id)!;
+    expect(row.shared).toBe(true);
+    expect(row.creditIds).toContain(saved.assigneeId);
+    for (const c of saved.collaboratorIds) expect(row.creditIds).toContain(c);
   });
 
   it('a delivery exception changes adjusted but not raw on-time status', () => {
     const late = store.data.proposals.find((p) => p.status === 'completed' && p.dueDate && p.completedDate! > p.dueDate && !p.deliveryException)!;
-    let row = store.rows(today).find((r) => r.p.id === late.id)!;
+    let row = store.rows(today).find((r) => r.key === late.id)!;
     expect(row.onTimeAdjusted).toBe(false);
     store.setException(late.id, { reason: 'Planning delay' });
-    row = store.rows(today).find((r) => r.p.id === late.id)!;
+    row = store.rows(today).find((r) => r.key === late.id)!;
     expect(row.onTimeRaw).toBe(false);
     expect(row.onTimeAdjusted).toBe(true);
     expect(store.get(late.id)!.deliveryException?.recordedBy).toBeTruthy();
@@ -119,7 +170,7 @@ describe('single source of truth workflows', () => {
     const res = store.activateScoring(good, 'rebalanced');
     expect(res.ok).toBe(true);
     expect(store.activeConfig.version).toBe(2);
-    const row = store.rows(today).find((r) => r.p.id === completed.id)!;
+    const row = store.rows(today).find((r) => r.key === completed.id)!;
     expect(row.complexity.basis).toBe('snapshot');
     expect(row.complexity.final).toBe(frozen);
     expect(row.complexity.configVersion).toBe(1);

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { completedIn, countBy, fmtPct, groupRows, summarize, type Row } from '../../domain/analytics';
+import { completedIn, countBy, credited, fmtPct, groupRows, summarize, type Row } from '../../domain/analytics';
 import { fmtDate } from '../../domain/dates';
-import { LEAD_STAT_COLORS } from '../../domain/defaults';
+import { LEAD_STAT_COLORS, SHARED_COLOR } from '../../domain/defaults';
 import type { CategoryId, TierCode } from '../../domain/types';
 import { useLookups } from '../../state/hooks';
 import { useData, useRows } from '../../state/store';
@@ -28,13 +28,13 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
   const catCounts = countBy(done, (r) => r.p.category, catIds);
   const byCat = groupRows(done, (r) => r.p.category);
   const refreshes = done.filter((r) => r.p.isRefresh);
-  const rec = (title: string, list: Row[]) => openRecords({ title: `${emp?.displayName} — ${title}`, ids: list.map((r) => r.p.id) });
+  const rec = (title: string, list: Row[]) => openRecords({ title: `${emp?.displayName} — ${title}`, ids: list.map((r) => r.key) });
 
   return (
     <div className="stack-xl" style={{ ['--emp' as string]: emp?.color }}>
       <div className="emp-selector" role="radiogroup" aria-label="Employee" data-pdf-skip>
         {L.employees
-          .filter((e) => e.active || rows.some((r) => r.ownerId === e.id && r.p.status === 'completed'))
+          .filter((e) => e.active || rows.some((r) => credited(r, e.id) && r.p.status === 'completed'))
           .map((e) => (
             <button key={e.id} type="button" role="radio" aria-checked={e.id === employeeId} className={cx('emp-tab', e.id === employeeId && 'is-on')} style={{ ['--emp' as string]: e.color }} onClick={() => onSelect(e.id)}>
               <Avatar employee={e} size={36} />
@@ -47,13 +47,13 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
       </div>
 
       <section className="kpi-strip kpi-strip-7" aria-label={`${emp?.displayName} KPIs`}>
-        <KpiTile label="Completed" value={s.completed} delta={<Delta cur={s.completed} prev={cmp.prev?.completed} kind="count" betterWhen="neutral" label={cmp.label} />} onClick={() => rec('completed', done)} />
+        <KpiTile label="Completed" value={s.completed} delta={<Delta cur={s.completed} prev={cmp.prev?.completed} kind="count" betterWhen="neutral" label={cmp.label} />} sub={`${s.completed - s.shared} solo · ${s.shared} shared`} onClick={() => rec('completed', done)} />
         <KpiTile label="On-time delivery" value={fmtPct(s.onTime.rate)} delta={<Delta cur={s.onTime.rate} prev={cmp.prev?.onTime.rate} kind="pct" label={cmp.label} />} sub={`Raw ${fmtPct(s.onTime.rawRate)}`} />
         <KpiTile label="First-pass accuracy" value={fmtPct(s.firstPass.rate)} delta={<Delta cur={s.firstPass.rate} prev={cmp.prev?.firstPass.rate} kind="pct" label={cmp.label} />} />
         <KpiTile label="Average lead time" value={fmtDays(s.lead.avg)} unit={leadUnit === 'business' ? 'bus. days' : 'days'} delta={<Delta cur={s.lead.avg} prev={cmp.prev?.lead.avg} kind="days" betterWhen="down" label={cmp.label} />} />
         <KpiTile label="Completed refreshes" value={s.refreshes} sub={`${fmtPct(s.refreshRate)} of completed`} onClick={() => rec('refreshes', refreshes)} />
         <KpiTile label="Average complexity" value={fmtScore(s.complexity.avg)} sub={`${Math.round(s.complexity.totalPoints).toLocaleString()} points*`} />
-        <KpiTile label="Active workload" value={active.length} sub={`${active.filter((r) => r.overdue).length} overdue · now`} onClick={() => openRecords({ title: `${emp?.displayName} — active workload`, ids: active.map((r) => r.p.id) })} />
+        <KpiTile label="Active workload" value={active.length} sub={`${active.filter((r) => r.overdue).length} overdue · now`} onClick={() => openRecords({ title: `${emp?.displayName} — active workload`, ids: active.map((r) => r.key) })} />
       </section>
 
       {s.completed === 0 ? (
@@ -87,7 +87,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
                     .filter((r) => r.viaException)
                     .slice(0, 5)
                     .map((r) => (
-                      <li key={r.p.id}>
+                      <li key={r.key}>
                         <button type="button" className="link-btn mono" onClick={() => openProposal(r.p.id)}>
                           {r.p.bpNumber}
                         </button>
@@ -102,6 +102,8 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
               <FirstPassDonut s={s} rows={done} title={`${emp?.displayName} first-pass accuracy`} size={190} />
             </Panel>
           </div>
+
+          <SharedWork done={done} employeeId={employeeId} onRecords={rec} />
 
           <div className="grid-2">
             <Panel title="Completed refreshes by category">
@@ -191,7 +193,7 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
           </thead>
           <tbody>
             {list.map((r) => (
-              <tr key={r.p.id} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
+              <tr key={r.key} onClick={() => openProposal(r.p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && openProposal(r.p.id)}>
                 <td className="mono strong">
                   {r.p.bpNumber}
                   {r.p.isRefresh && <IconRefresh size={13} className="inline-icon" />}
@@ -211,5 +213,50 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
         {!list.length && <NoData>No proposals.</NoData>}
       </div>
     </>
+  );
+}
+
+/** Solo vs shared completions for one person, and who they shared with. */
+function SharedWork({ done, employeeId, onRecords }: { done: Row[]; employeeId: string; onRecords: (title: string, list: Row[]) => void }) {
+  const L = useLookups();
+  const emp = L.empById.get(employeeId);
+  const shared = done.filter((r) => r.shared);
+  const solo = done.filter((r) => !r.shared);
+  const partners = L.employees
+    .filter((e) => e.id !== employeeId)
+    .map((e) => ({ e, list: shared.filter((r) => credited(r, e.id)) }))
+    .filter((x) => x.list.length);
+  return (
+    <Panel title="Solo and shared work">
+      <div className="donut-row">
+        <Donut
+          slices={[
+            { key: 'solo', label: 'Solo', color: emp?.color ?? '#5D6672', value: solo.length },
+            { key: 'shared', label: 'Shared', color: SHARED_COLOR, value: shared.length },
+          ]}
+          centerValue={done.length}
+          centerLabel="Credited"
+          ariaLabel={`${emp?.displayName} solo and shared proposals`}
+          size={200}
+          onSlice={(k) => onRecords(k === 'shared' ? 'shared proposals' : 'solo proposals', k === 'shared' ? shared : solo)}
+        />
+        <DataTable
+          head={['', 'Proposals', 'Share']}
+          rows={[
+            [<Swatch key="solo" color={emp?.color ?? '#5D6672'} label="Solo" />, <ClickCount key="n" n={solo.length} onClick={() => onRecords('solo proposals', solo)} />, fmtPct(done.length ? solo.length / done.length : null)],
+            [<Swatch key="sh" color={SHARED_COLOR} label="Shared" />, <ClickCount key="n" n={shared.length} onClick={() => onRecords('shared proposals', shared)} />, fmtPct(done.length ? shared.length / done.length : null)],
+            ...partners.map(({ e, list }) => [
+              <span key={e.id} className="emp-link is-indent">
+                <Avatar employee={e} size={20} />
+                with {e.displayName}
+              </span>,
+              <ClickCount key="n" n={list.length} onClick={() => onRecords(`shared with ${e.displayName}`, list)} />,
+              '',
+            ]),
+          ]}
+          foot={['Total credited', done.length, '100%']}
+        />
+      </div>
+    </Panel>
   );
 }

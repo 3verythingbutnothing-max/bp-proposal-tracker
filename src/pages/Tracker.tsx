@@ -5,7 +5,7 @@ import { fmtDate, isValidISO, todayISO } from '../domain/dates';
 import { computeComplexity, effectiveScore, scoreFromCount } from '../domain/scoring';
 import type { CategoryId, Criterion, CriterionId, Proposal, RefreshMode, Score, TierCode } from '../domain/types';
 import { useLookups, type Lookups } from '../state/hooks';
-import { store, useData, useRows } from '../state/store';
+import { store, useData, useCurrentRows } from '../state/store';
 import { openProposal, setUI, toast, useUI } from '../state/ui';
 import { undoable } from '../ui/actions';
 import { ComplexityResultBar } from '../ui/ComplexityScorer';
@@ -95,7 +95,7 @@ export function Tracker() {
   const route = useUI((s) => s.route);
   const sub = (route.path[1] as CategoryId) || 'spares';
   const cat = L.catById.get(sub) ?? L.categories[0];
-  const rows = useRows();
+  const rows = useCurrentRows();
   const counts = useMemo(() => {
     const m: Record<string, { active: number; total: number }> = {};
     for (const c of L.categories) m[c.id] = { active: 0, total: 0 };
@@ -146,7 +146,7 @@ export function Tracker() {
 
 function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef: React.MutableRefObject<(() => void) | null> }) {
   const L = useLookups();
-  const rows = useRows();
+  const rows = useCurrentRows();
   const density = useData((d) => d.settings.density);
   const defs = useMemo(() => colDefs(L), [L]);
   const cat = L.catById.get(category)!;
