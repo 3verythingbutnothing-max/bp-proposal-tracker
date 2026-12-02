@@ -1,12 +1,12 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { dataYears, makePeriod, type Filters, type Period } from '../domain/analytics';
 import { MONTHS_SHORT } from '../domain/dates';
 import type { TierCode } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { useData, useRows, useToday } from '../state/store';
-import { navigate, setUI, useUI, type AnalyticsState } from '../state/ui';
-import { IconChevronLeft, IconChevronRight } from '../ui/icons';
-import { MultiSelect, Segmented, cx } from '../ui/primitives';
+import { navigate, setUI, toast, useUI, type AnalyticsState } from '../state/ui';
+import { IconChevronLeft, IconChevronRight, IconDownload } from '../ui/icons';
+import { Button, MultiSelect, Portal, Segmented, cx } from '../ui/primitives';
 import { periodLabel } from './analytics/shared';
 import { SlideIndicator, useSlideIndicator } from '../ui/slide';
 import { TeamAnalytics } from './analytics/TeamAnalytics';
@@ -59,6 +59,8 @@ export function Analytics() {
 
   const years = useMemo(() => dataYears(rows, today), [rows, today]);
   const viewSlide = useSlideIndicator<HTMLElement>(view);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
   const monthSlide = useSlideIndicator<HTMLDivElement>(st ? `${st.kind}-${st.month}` : '');
 
   if (!st) return null;
@@ -69,6 +71,35 @@ export function Analytics() {
   const todayKey = today.slice(0, 7);
   const isFutureMonth = (m: number) => `${st.year}-${String(m).padStart(2, '0')}` > todayKey;
   const filtered = st.employeeIds.length + st.categoryIds.length + st.tiers.length > 0 || st.refresh !== 'all';
+  const individualId = st.individualId ?? L.activeEmployees[0]?.id ?? L.employees[0]?.id;
+  const individual = L.empById.get(individualId ?? '');
+
+  const downloadPdf = async () => {
+    if (!bodyRef.current || exporting) return;
+    const names = (ids: string[], map: Map<string, { name?: string; displayName?: string }>) =>
+      ids.map((id) => map.get(id)?.displayName ?? map.get(id)?.name ?? id).join(', ');
+    const filterParts = [
+      view === 'team' && st.employeeIds.length ? `Employees: ${names(st.employeeIds, L.empById)}` : null,
+      st.categoryIds.length ? `Categories: ${names(st.categoryIds, L.catById as Map<string, { name: string }>)}` : null,
+      st.tiers.length ? `Tiers: ${st.tiers.join(', ')}` : null,
+      st.refresh !== 'all' ? (st.refresh === 'original' ? 'Original proposals only' : 'Refreshes only') : null,
+    ].filter(Boolean);
+    const title = view === 'team' ? 'Team Analytics' : `Individual Analytics  |  ${individual?.displayName ?? ''}`;
+    const subtitle = `${periodLabel(period).replace(/·/g, '|')}  |  ${filterParts.length ? filterParts.join('  |  ') : 'No filters'}`;
+    const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    const periodSlug = st.kind === 'month' ? `${st.year}-${String(st.month).padStart(2, '0')}` : st.kind === 'custom' ? `${st.customStart}_to_${st.customEnd}` : `${st.year}-${st.kind}`;
+    const filename = `bp-tracker-${view === 'team' ? 'team' : slug(individual?.displayName ?? 'individual')}-analytics-${periodSlug}.pdf`;
+    setExporting(true);
+    try {
+      const { exportAnalyticsPdf } = await import('../ui/pdfExport');
+      await exportAnalyticsPdf({ root: bodyRef.current, title, subtitle, filename, logoUrl: `${import.meta.env.BASE_URL}brand/jf-concept-mark.png` });
+      toast(`Downloaded ${filename}`, { tone: 'success' });
+    } catch {
+      toast('Could not create the PDF in this browser. Use Print → Save as PDF instead.', { tone: 'error', action: { label: 'Print', run: () => window.print() } });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="page page-analytics">
@@ -83,7 +114,23 @@ export function Analytics() {
             Individual
           </a>
         </nav>
+        <div className="page-actions">
+          <Button icon={<IconDownload size={17} />} onClick={downloadPdf} disabled={exporting} aria-label={`Download ${view === 'team' ? 'team' : individual?.displayName ?? 'individual'} analytics as PDF`}>
+            {exporting ? 'Preparing PDF…' : `Download PDF`}
+          </Button>
+        </div>
       </div>
+      {exporting && (
+        <Portal>
+          <div className="pdf-overlay" role="status" aria-live="polite">
+            <div className="pdf-overlay-card">
+              <div className="loading-bar" />
+              <b>Preparing your PDF</b>
+              <span className="muted small">{view === 'team' ? 'Team analytics' : individual?.displayName} · {periodLabel(period)}</span>
+            </div>
+          </div>
+        </Portal>
+      )}
 
       <div className="period-bar">
         <div className="year-picker">
@@ -161,11 +208,11 @@ export function Analytics() {
           </button>
         )}
       </div>
-      <div className="analytics-body" key={view}>
+      <div className="analytics-body" key={view} ref={bodyRef}>
         {view === 'team' ? (
           <TeamAnalytics scope={scope} onEmployee={(id) => navigate('analytics', { view: 'individual', employee: id })} />
         ) : (
-          <IndividualAnalytics scope={scope} employeeId={st.individualId ?? L.activeEmployees[0]?.id ?? L.employees[0]?.id} onSelect={(id) => set({ individualId: id })} />
+          <IndividualAnalytics scope={scope} employeeId={individualId} onSelect={(id) => set({ individualId: id })} />
         )}
       </div>
     </div>

@@ -138,7 +138,7 @@ export function MiniDonut({ value, color = OUTCOME.good, size = 44 }: { value: n
   const C = 2 * Math.PI * r;
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="mini-donut">
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={6} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eceef2" strokeWidth={6} />
       {value != null && (
         <>
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={OUTCOME.bad} strokeWidth={6} opacity={value < 1 ? 1 : 0} />
@@ -166,6 +166,7 @@ export function NoData({ children = 'No completed proposals in this period.' }: 
 
 export function DataTable({ head, rows, foot }: { head: ReactNode[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
   return (
+    <div className="table-scroll">
     <table className="data-table">
       <thead>
         <tr>
@@ -199,6 +200,7 @@ export function DataTable({ head, rows, foot }: { head: ReactNode[]; rows: React
         </tfoot>
       )}
     </table>
+    </div>
   );
 }
 

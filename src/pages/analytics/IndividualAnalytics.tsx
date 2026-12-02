@@ -32,7 +32,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
 
   return (
     <div className="stack-xl" style={{ ['--emp' as string]: emp?.color }}>
-      <div className="emp-selector" role="radiogroup" aria-label="Employee">
+      <div className="emp-selector" role="radiogroup" aria-label="Employee" data-pdf-skip>
         {L.employees
           .filter((e) => e.active || rows.some((r) => r.ownerId === e.id && r.p.status === 'completed'))
           .map((e) => (

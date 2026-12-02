@@ -44,6 +44,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
             </div>
           </header>
           <div className="drawer-content">
+            <div className="table-scroll">
             <table className="records-table">
               <thead>
                 <tr>
@@ -87,6 +88,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
                 ))}
               </tbody>
             </table>
+            </div>
             {!list.length && <p className="muted">No records.</p>}
           </div>
         </div>

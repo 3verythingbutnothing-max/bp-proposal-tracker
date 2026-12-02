@@ -23,11 +23,13 @@ export function useSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
-export function niceTicks(max: number, count = 5): number[] {
+export function niceTicks(max: number, count = 5, integer = false): number[] {
   if (!(max > 0)) return [0, 1];
   const raw = max / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  let step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  // Counts never get fractional ticks (no "0.8 proposals").
+  if (integer) step = Math.max(1, step === 2.5 * mag && mag >= 1 ? 2 * mag : Math.round(step));
   const top = Math.ceil(max / step) * step;
   const out: number[] = [];
   for (let v = 0; v <= top + 1e-9; v += step) out.push(Math.round(v * 1000) / 1000);
@@ -160,7 +162,7 @@ export function Donut({
   return (
     <div className={cx('donut', progress < 1 && 'is-sweeping')} style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={ariaLabel}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={thickness} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eceef2" strokeWidth={thickness} />
         {total > 0 &&
           slices.map((s) => {
             const frac = s.value / total;
@@ -259,10 +261,17 @@ export function BarChart({
     }
     return m;
   }, [categories, series, values, mode]);
-  const ticks = niceTicks(maxVal || 1, 4);
+  const allInt = useMemo(
+    () => categories.every((c) => series.every((s) => { const v = values[c.key]?.[s.key]; return v == null || Number.isInteger(v); })),
+    [categories, series, values],
+  );
+  const ticks = niceTicks(maxVal || 1, 4, allInt);
   const top = ticks[ticks.length - 1];
   const y = (v: number) => h - (v / top) * h;
   const band = categories.length ? w / categories.length : 0;
+  // Shrink x labels when the longest word cannot fit its band, so neighbours never overlap.
+  const longestWord = Math.max(1, ...categories.flatMap((c) => c.label.split(' ').map((x) => x.length)));
+  const labelScale = band > 0 ? Math.max(0.72, Math.min(1, (band - 6) / (longestWord * 7.6))) : 1;
   const barW = mode === 'stacked' ? Math.min(44, band * 0.5) : Math.min(24, (band * 0.72) / Math.max(1, series.length) - 2);
   const groupW = mode === 'stacked' ? barW : series.length * (barW + 2) - 2;
 
@@ -295,14 +304,14 @@ export function BarChart({
             <g transform={`translate(${pad.left},${pad.top})`}>
               {ticks.map((t) => (
                 <g key={t}>
-                  <line x1={0} x2={w} y1={y(t)} y2={y(t)} className={t === 0 ? 'axis-base' : 'grid'} />
-                  <text x={-10} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle">
+                  <line x1={0} x2={w} y1={y(t)} y2={y(t)} className={t === 0 ? 'axis-base' : 'grid'} stroke={t === 0 ? '#c9ced6' : '#eceef2'} strokeWidth={1} />
+                  <text x={-10} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle" fill="#5d6672" fontSize={13}>
                     {format(t)}
                   </text>
                 </g>
               ))}
               {yLabel && (
-                <text className="axis-label" transform={`translate(${-pad.left + 12},${h / 2}) rotate(-90)`} textAnchor="middle">
+                <text className="axis-label" fill="#5d6672" fontSize={12.5} fontWeight={600} transform={`translate(${-pad.left + 12},${h / 2}) rotate(-90)`} textAnchor="middle">
                   {yLabel}
                 </text>
               )}
@@ -312,7 +321,7 @@ export function BarChart({
                 let stackAcc = 0;
                 return (
                   <g key={c.key} onMouseMove={(e) => showTip(e, c.key)} style={{ ['--bar-delay' as string]: `${ci * 45}ms` }}>
-                    <rect x={ci * band} y={0} width={band} height={h} className={cx('band-hit', hoverCat === c.key && 'is-hover')} />
+                    <rect x={ci * band} y={0} width={band} height={h} className={cx('band-hit', hoverCat === c.key && 'is-hover')} fill="#14171c" fillOpacity={hoverCat === c.key ? 0.035 : 0} />
                     {series.map((s, si) => {
                       const v = row[s.key];
                       if (v == null || v <= 0) return null;
@@ -333,11 +342,11 @@ export function BarChart({
                       return <BarRect key={s.key} x={bx} y={by} w={barW} h={bh} color={s.color} roundTop onClick={onBar ? () => onBar(c.key, s.key) : undefined} />;
                     })}
                     {mode === 'stacked' && stackAcc > 0 && (
-                      <text x={cx0 + barW / 2} y={y(stackAcc) - 7} className="bar-value" textAnchor="middle">
+                      <text x={cx0 + barW / 2} y={y(stackAcc) - 7} className="bar-value" textAnchor="middle" fill="#353a42" fontSize={13} fontWeight={650}>
                         {format(stackAcc)}
                       </text>
                     )}
-                    <text x={ci * band + band / 2} y={h + 22} className="tick tick-x" textAnchor="middle">
+                    <text x={ci * band + band / 2} y={h + 22} className="tick tick-x" textAnchor="middle" fill="#353a42" fontSize={13.5} style={labelScale < 1 ? { fontSize: `${(13.5 * labelScale).toFixed(1)}px` } : undefined}>
                       {wrapLabels && c.label.includes(' ')
                         ? c.label.split(' ').map((word, wi) => (
                             <tspan key={wi} x={ci * band + band / 2} dy={wi === 0 ? 0 : 16}>
@@ -404,7 +413,8 @@ export function LineChart({
   const h = height - pad.top - pad.bottom;
   const shown = series.filter((s) => !hidden.has(s.key));
   const max = yMax ?? Math.max(1, ...shown.flatMap((s) => s.points.filter((p): p is number => p != null)));
-  const ticks = yMax != null ? [0, 0.25, 0.5, 0.75, 1].map((t) => t * yMax) : niceTicks(max, 4);
+  const lineInt = shown.every((s) => s.points.every((p) => p == null || Number.isInteger(p)));
+  const ticks = yMax != null ? [0, 0.25, 0.5, 0.75, 1].map((t) => t * yMax) : niceTicks(max, 4, lineInt);
   const top = ticks[ticks.length - 1] || 1;
   const n = labels.length;
   const x = (i: number) => (n <= 1 ? w / 2 : (i / (n - 1)) * w);
@@ -470,26 +480,32 @@ export function LineChart({
             <g transform={`translate(${pad.left},${pad.top})`}>
               {futureFrom != null && futureFrom < n && (
                 <g>
-                  <rect x={x(Math.max(0, futureFrom - 0.5))} y={0} width={w - x(Math.max(0, futureFrom - 0.5))} height={h} className="future-zone" />
-                  <text x={(x(Math.max(0, futureFrom - 0.5)) + w) / 2} y={14} className="future-label" textAnchor="middle">
+                  <rect x={x(Math.max(0, futureFrom - 0.5))} y={0} width={w - x(Math.max(0, futureFrom - 0.5))} height={h} className="future-zone" fill="#14171c" fillOpacity={0.025} />
+                  <text x={(x(Math.max(0, futureFrom - 0.5)) + w) / 2} y={14} className="future-label" textAnchor="middle" fill="#8a929d" fontSize={12} fontWeight={600}>
                     Future
                   </text>
                 </g>
               )}
               {ticks.map((t) => (
                 <g key={t}>
-                  <line x1={0} x2={w} y1={y(t)} y2={y(t)} className={t === 0 ? 'axis-base' : 'grid'} />
-                  <text x={-10} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle">
+                  <line x1={0} x2={w} y1={y(t)} y2={y(t)} className={t === 0 ? 'axis-base' : 'grid'} stroke={t === 0 ? '#c9ced6' : '#eceef2'} strokeWidth={1} />
+                  <text x={-10} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle" fill="#5d6672" fontSize={13}>
                     {format(t)}
                   </text>
                 </g>
               ))}
-              {labels.map((l, i) => (
-                <text key={l + i} x={x(i)} y={h + 22} className={cx('tick tick-x', hoverIdx === i && 'is-hover')} textAnchor="middle">
-                  {l}
-                </text>
-              ))}
-              {hoverIdx != null && <line x1={x(hoverIdx)} x2={x(hoverIdx)} y1={0} y2={h} className="crosshair" />}
+              {labels.map((l, i) => {
+                // On narrow charts show every 2nd or 3rd month so labels never collide (hovered month always shows).
+                const spacing = n > 1 ? w / (n - 1) : w;
+                const every = spacing < 20 ? 3 : spacing < 36 ? 2 : 1;
+                if (i % every !== 0 && hoverIdx !== i) return null;
+                return (
+                  <text key={l + i} x={x(i)} y={h + 22} className={cx('tick tick-x', hoverIdx === i && 'is-hover')} textAnchor="middle" fill="#353a42" fontSize={13.5}>
+                    {l}
+                  </text>
+                );
+              })}
+              {hoverIdx != null && <line x1={x(hoverIdx)} x2={x(hoverIdx)} y1={0} y2={h} className="crosshair" stroke="#b9bfc8" strokeWidth={1} />}
               {shown.map((s) => (
                 <g key={s.key}>
                   <path
@@ -511,7 +527,7 @@ export function LineChart({
                         cy={y(v)}
                         r={hoverIdx === i ? 6 : 4.5}
                         fill={s.color}
-                        stroke="var(--surface)"
+                        stroke="#ffffff"
                         strokeWidth={2}
                         className={cx('line-dot', onPoint && 'is-clickable')}
                         style={{ animationDelay: `${250 + i * 45}ms` }}

@@ -21,7 +21,10 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
   const cmp = useMemo(() => comparison(rows, scope.period, scope.dims, scope.today), [rows, scope.period, scope.dims, scope.today]);
   const [volMode, setVolMode] = useState<'grouped' | 'stacked'>('grouped');
   const empIds = L.employees.map((e) => e.id);
-  const contributingEmps = L.employees.filter((e) => e.active || done.some((r) => r.ownerId === e.id));
+  // When the employee filter is set, show only the selected people instead of zero rows for the rest.
+  const contributingEmps = L.employees.filter((e) =>
+    scope.dims.employeeIds.length ? scope.dims.employeeIds.includes(e.id) : e.active || done.some((r) => r.ownerId === e.id),
+  );
   const byEmp = groupRows(done, (r) => r.ownerId);
   const byCat = groupRows(done, (r) => r.p.category);
   const catCounts = countBy(done, (r) => r.p.category, L.categories.map((c) => c.id));
@@ -454,7 +457,9 @@ export function Trends({ scope, employeeId }: { scope: AnalyticsScope; employeeI
   const val = (m: TrendMetric, dims = base) => monthlySeries(rows, year, dims, m, today).map((p) => p.value);
   const metric = PERF_METRICS.find((m) => m.key === perf)!;
   const fmtPerf = (v: number) => (metric.pct ? `${Math.round(v * 100)}%` : metric.key === 'refreshes' ? String(Math.round(v)) : v.toFixed(1));
-  const emps = L.employees.filter((e) => e.active || rows.some((r) => r.ownerId === e.id && r.p.completedDate?.startsWith(String(year))));
+  const emps = L.employees.filter((e) =>
+    scope.dims.employeeIds.length ? scope.dims.employeeIds.includes(e.id) : e.active || rows.some((r) => r.ownerId === e.id && r.p.completedDate?.startsWith(String(year))),
+  );
 
   return (
     <>
