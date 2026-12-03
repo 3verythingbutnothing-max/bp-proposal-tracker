@@ -435,6 +435,17 @@ export function Segmented<T extends string>({ options, value, onChange, label, s
   );
 }
 
+/**
+ * After a completion the next card slides up under the pointer; hide the hover preview until the
+ * pointer actually moves, so that card never looks already checked.
+ */
+function suppressCheckHover() {
+  document.body.classList.add('suppress-check-hover');
+  const clear = () => document.body.classList.remove('suppress-check-hover');
+  // Ignore the tiny movements that come with the click itself.
+  setTimeout(() => window.addEventListener('pointermove', clear, { once: true }), 400);
+}
+
 export function CompleteCheck({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
   return (
     <button
@@ -445,6 +456,7 @@ export function CompleteCheck({ checked, onChange, label }: { checked: boolean; 
       className={cx('complete-check', checked && 'is-checked')}
       onClick={(e) => {
         e.stopPropagation();
+        if (!checked) suppressCheckHover();
         onChange();
       }}
       onKeyDown={(e) => e.stopPropagation()}

@@ -328,7 +328,11 @@ button.avatar:hover { transform: scale(1.06); }
 .tier:not(:has(.tier-label)) .tier-code { border-radius: 5px; }
 .tier-none { padding: 0 8px; color: var(--muted); background: var(--surface-2); border: 1px dashed var(--line-strong); }
 .complete-check { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-strong); display: grid; place-items: center; color: transparent; flex: none; transition: background var(--t) var(--ease), border-color var(--t), color var(--t), transform var(--t-fast); }
-.complete-check:hover { border-color: var(--good); color: color-mix(in srgb, var(--good) 55%, white); }
+/* Hover preview only for real mouse pointers (touch screens keep :hover stuck after a tap), and
+   never on a card that just slid under the pointer after another was completed. */
+@media (hover: hover) and (pointer: fine) {
+  body:not(.suppress-check-hover) .complete-check:hover { border-color: var(--good); color: color-mix(in srgb, var(--good) 55%, white); }
+}
 .complete-check.is-checked { background: var(--good); border-color: var(--good); color: #fff; animation: check-pop 260ms var(--ease); }
 @keyframes check-pop { 40% { transform: scale(1.22); } }
 
