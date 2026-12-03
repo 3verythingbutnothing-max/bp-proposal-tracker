@@ -16,6 +16,42 @@ const GAP = 10;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Elements that must never be split across pages. */
+const ATOMIC = 'svg, canvas, img, tr, li, p, h2, h3, button, .multiple, .kpi, .legend, .panel-head, .donut-row, .chart-wrap, .seg, .segmented';
+
+/**
+ * Where a section taller than one page may be cut: positions (CSS px from the section's top)
+ * that do not pass through any chart, table row, heading or small-multiple. Candidates are the
+ * bottom edges of the section's descendants, so cuts land in the gaps between them.
+ */
+function safeBreaks(block: HTMLElement): { candidates: number[]; atoms: [number, number][] } {
+  const top = block.getBoundingClientRect().top;
+  const atoms: [number, number][] = [];
+  const cands = new Set<number>();
+  for (const el of Array.from(block.querySelectorAll<HTMLElement | SVGElement>('*'))) {
+    const r = el.getBoundingClientRect();
+    if (!r.height) continue;
+    const a = r.top - top;
+    const b = r.bottom - top;
+    cands.add(Math.ceil(b));
+    if (el.matches(ATOMIC)) atoms.push([a, b]);
+  }
+  return { candidates: [...cands].sort((x, y) => x - y), atoms };
+}
+
+function pickBreak(start: number, pagePx: number, total: number, info: ReturnType<typeof safeBreaks>): number {
+  const limit = start + pagePx;
+  if (limit >= total) return total;
+  const crosses = (y: number) => info.atoms.some(([a, b]) => a < y - 1 && b > y + 1);
+  for (let i = info.candidates.length - 1; i >= 0; i--) {
+    const y = info.candidates[i];
+    if (y > limit) continue;
+    if (y < start + pagePx * 0.25) break; // would waste most of the page
+    if (!crosses(y)) return y;
+  }
+  return limit; // nothing safe (a single element taller than a page): hard cut
+}
+
 export interface PdfOptions {
   root: HTMLElement;
   title: string;
@@ -87,6 +123,8 @@ export async function exportAnalyticsPdf({ root, title, subtitle, filename, logo
     };
 
     let y = contentTop;
+    /** y just below a heading placed at the top of the page (the next section may start there). */
+    let afterHeading = -1;
     drawHeader();
     const newPage = () => {
       doc.addPage('letter', 'landscape');
@@ -94,32 +132,70 @@ export async function exportAnalyticsPdf({ root, title, subtitle, filename, logo
       y = contentTop;
     };
 
-    for (const block of blocks) {
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const block = blocks[bi];
       const canvas = await capture(block);
       const scale = contentW / block.offsetWidth; // pt per CSS px
       const hPt = block.offsetHeight * scale;
 
+      // Keep a section heading on the same page as the section it introduces.
+      const isHeading = block.matches('h1, h2, h3, .section-title');
+      const next = blocks[bi + 1];
+      if (isHeading && next && y > contentTop) {
+        const nextPt = Math.min(next.offsetHeight * scale, pageContentH);
+        if (y + hPt + GAP + nextPt > contentBottom) newPage();
+      }
+
+      const startsAtTop = () => y === contentTop || y === afterHeading;
       if (hPt <= pageContentH) {
         if (y + hPt > contentBottom && y > contentTop) newPage();
+        const atTop = y === contentTop;
         doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', MARGIN, y, contentW, hPt);
         y += hPt + GAP;
+        afterHeading = isHeading && atTop ? y : -1;
+        continue;
+      }
+      afterHeading = afterHeading === y ? y : -1;
+
+      // Slightly taller than the space: shrink it to fit rather than split it.
+      if (!startsAtTop()) newPage();
+      const avail = contentBottom - y;
+      if (hPt <= avail * 1.18) {
+        const w = contentW * (avail / hPt);
+        doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', MARGIN + (contentW - w) / 2, y, w, avail);
+        y += avail + GAP;
+        afterHeading = -1;
         continue;
       }
 
-      // Taller than a page (e.g. a long proposal history): slice it across pages.
-      if (y > contentTop) newPage();
-      const pxPerPt = canvas.width / contentW;
-      const slicePx = Math.floor(pageContentH * pxPerPt);
-      for (let sy = 0; sy < canvas.height; sy += slicePx) {
-        const h = Math.min(slicePx, canvas.height - sy);
+      // Much taller than a page: split it, cutting only in the gaps between charts, rows and
+      // headings so nothing is sliced through.
+      const info = safeBreaks(block);
+      const total = block.offsetHeight;
+      const canvasPerCss = canvas.height / total;
+      let first = true;
+      for (let start = 0; start < total - 1; ) {
+        if (!first) newPage();
+        first = false;
+        const availPx = (contentBottom - y) / scale;
+        let end = pickBreak(start, availPx, total, info);
+        // Don't leave a sliver of padding or border for a page of its own.
+        if (total - end < 20 && (total - start) * scale <= contentBottom - y + 10) end = total;
+        const sy = Math.round(start * canvasPerCss);
+        const h = Math.max(1, Math.round(end * canvasPerCss) - sy);
         const part = document.createElement('canvas');
         part.width = canvas.width;
         part.height = h;
-        part.getContext('2d')!.drawImage(canvas, 0, sy, canvas.width, h, 0, 0, canvas.width, h);
-        if (sy > 0) newPage();
-        doc.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', MARGIN, y, contentW, h / pxPerPt);
-        y += h / pxPerPt + GAP;
+        const ctx = part.getContext('2d')!;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, part.width, h);
+        ctx.drawImage(canvas, 0, sy, canvas.width, h, 0, 0, canvas.width, h);
+        const hPart = (h / canvasPerCss) * scale;
+        doc.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', MARGIN, y, contentW, hPart);
+        y += hPart + GAP;
+        start = end;
       }
+      afterHeading = -1;
     }
 
     const pages = doc.getNumberOfPages();
