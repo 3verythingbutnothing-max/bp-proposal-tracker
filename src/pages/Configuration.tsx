@@ -136,10 +136,22 @@ function TeamSection() {
                 <ColorButton color={e.color} swatches={EMPLOYEE_SWATCHES} label={e.displayName} onChange={(c) => store.updateEmployee(e.id, { color: c })} />
                 <Avatar employee={e} size={30} />
               </span>
-              <CommitInput value={e.fullName} label="Full name" onCommit={(v) => store.updateEmployee(e.id, { fullName: v })} />
-              <CommitInput value={e.displayName} label="Display name" onCommit={(v) => store.updateEmployee(e.id, { displayName: v })} />
-              <CommitInput value={e.initials} label="Initials" maxLength={3} className="input-narrow" onCommit={(v) => store.updateEmployee(e.id, { initials: v.toUpperCase() })} />
-              <span className="num">{count}</span>
+              <span className="cell-field">
+                <span className="m-label" aria-hidden="true">Full name</span>
+                <CommitInput value={e.fullName} label="Full name" onCommit={(v) => store.updateEmployee(e.id, { fullName: v })} />
+              </span>
+              <span className="cell-field">
+                <span className="m-label" aria-hidden="true">Display name</span>
+                <CommitInput value={e.displayName} label="Display name" onCommit={(v) => store.updateEmployee(e.id, { displayName: v })} />
+              </span>
+              <span className="cell-field">
+                <span className="m-label" aria-hidden="true">Initials</span>
+                <CommitInput value={e.initials} label="Initials" maxLength={3} className="input-narrow" onCommit={(v) => store.updateEmployee(e.id, { initials: v.toUpperCase() })} />
+              </span>
+              <span className="num">
+                {count}
+                <span className="m-label-inline"> proposal{count === 1 ? '' : 's'}</span>
+              </span>
               <span>
                 {e.active ? (
                   <Button
@@ -285,7 +297,10 @@ function TagsSection() {
             </span>
             <ColorButton color={t.color} swatches={TAG_SWATCHES} label={t.name} onChange={(c) => store.updateTag(t.id, { color: c })} />
             <CommitInput value={t.name} label="Tag name" onCommit={(v) => store.updateTag(t.id, { name: v })} />
-            <span className="num">{usage.get(t.id) ?? 0}</span>
+            <span className="num">
+              {usage.get(t.id) ?? 0}
+              <span className="m-label-inline"> use{(usage.get(t.id) ?? 0) === 1 ? '' : 's'}</span>
+            </span>
             <span className="muted small">{t.system === 'refresh' ? 'Synced with the refresh designation' : 'Label'}</span>
             <span>
               {t.system ? null : t.archived ? (
@@ -352,7 +367,14 @@ function ScoringSection() {
           <div className={cx('weight-bar', Math.abs(total - 100) > 1e-9 && 'is-bad')}>
             {draft.criteria.map((c, i) => (
               <span key={c.id} style={{ flexGrow: Math.max(0.5, c.weight), background: ['#1F3F66', '#4F78A8', '#9DB6D4', '#2E6B5A', '#86B3A0'][i] }} title={`${c.short}: ${c.weight}`}>
-                {c.weight >= 8 ? `${c.short} ${c.weight}` : ''}
+                {c.weight >= 8 ? (
+                  <>
+                    <span className="w-name">{c.short} </span>
+                    {c.weight}
+                  </>
+                ) : (
+                  ''
+                )}
               </span>
             ))}
             <b className="weight-total">{Math.round(total * 100) / 100} / 100</b>
