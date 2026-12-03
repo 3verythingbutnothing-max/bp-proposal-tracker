@@ -12,7 +12,7 @@ export interface BoardFilters {
   employeeIds: string[];
   categoryIds: CategoryId[];
   tagIds: string[];
-  tiers: (TierCode | 'none')[];
+  tiers: (TierCode | 'none' | 'na')[];
   refresh: BoardKind;
   due: 'any' | 'overdue' | 'week' | 'next14' | 'none';
   sort: BoardSort;

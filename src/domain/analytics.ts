@@ -80,6 +80,7 @@ export function expandRounds(p: Proposal): { key: string; p: Proposal; round: nu
       complexitySnapshot: r.complexitySnapshot,
       firstPass: r.firstPass,
       deliveryException: r.deliveryException,
+      untracked: r.untracked ?? [],
     },
   }));
   out.push({ key: p.id, round: rounds.length, historical: false, p });
@@ -249,6 +250,8 @@ export function onTimeStats(completed: Row[]): OnTimeStats {
 }
 
 export interface FirstPassStats {
+  /** Records whose first-pass accuracy was never tracked (excluded from the rate). */
+  notTracked: number;
   eligible: number;
   accurate: number;
   corrections: number;
@@ -256,8 +259,9 @@ export interface FirstPassStats {
 }
 
 export function firstPassStats(completed: Row[]): FirstPassStats {
-  const accurate = completed.filter((r) => r.p.firstPass.status === 'accurate').length;
-  return { eligible: completed.length, accurate, corrections: completed.length - accurate, rate: pct(accurate, completed.length) };
+  const tracked = completed.filter((r) => !r.p.untracked?.includes('firstPass'));
+  const accurate = tracked.filter((r) => r.p.firstPass.status === 'accurate').length;
+  return { notTracked: completed.length - tracked.length, eligible: tracked.length, accurate, corrections: tracked.length - accurate, rate: pct(accurate, tracked.length) };
 }
 
 export interface LeadStats {
@@ -283,6 +287,8 @@ export function leadStats(completed: Row[]): LeadStats {
 export interface ComplexityStats {
   assessed: number;
   incomplete: number;
+  /** Records that never tracked complexity (N/A); not counted as incomplete. */
+  notTracked: number;
   avg: number | null;
   totalPoints: number;
   byTier: Record<TierCode, number>;
@@ -292,14 +298,16 @@ export function complexityStats(completed: Row[]): ComplexityStats {
   const byTier: Record<TierCode, number> = { C1: 0, C2: 0, C3: 0, C4: 0, C5: 0 };
   let total = 0;
   let assessed = 0;
+  let notTracked = 0;
   for (const r of completed) {
-    if (r.complexity.complete && r.complexity.final != null && r.complexity.tier) {
+    if (r.complexity.notTracked) notTracked++;
+    else if (r.complexity.complete && r.complexity.final != null && r.complexity.tier) {
       assessed++;
       total += r.complexity.final;
       byTier[r.complexity.tier]++;
     }
   }
-  return { assessed, incomplete: completed.length - assessed, avg: assessed ? total / assessed : null, totalPoints: total, byTier };
+  return { assessed, incomplete: completed.length - assessed - notTracked, notTracked, avg: assessed ? total / assessed : null, totalPoints: total, byTier };
 }
 
 export interface Summary {

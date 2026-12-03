@@ -189,7 +189,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
   const [status, setStatus] = useState<'all' | 'active' | 'completed'>('all');
   const [search, setSearch] = useState('');
   const [emps, setEmps] = useState<string[]>([]);
-  const [tiers, setTiers] = useState<(TierCode | 'none')[]>([]);
+  const [tiers, setTiers] = useState<(TierCode | 'none' | 'na')[]>([]);
   const [refresh, setRefresh] = useState<RefreshMode>('all');
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 } | null>({ key: 'kickoff', dir: -1 });
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -216,7 +216,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
     let out = rows.filter((r) => r.p.category === category);
     if (status !== 'all') out = out.filter((r) => r.p.status === status);
     if (emps.length) out = out.filter((r) => emps.includes(r.p.assigneeId));
-    if (tiers.length) out = out.filter((r) => tiers.includes(r.complexity.tier ?? 'none'));
+    if (tiers.length) out = out.filter((r) => tiers.includes(r.complexity.notTracked ? 'na' : r.complexity.tier ?? 'none'));
     if (refresh === 'original') out = out.filter((r) => !r.p.isRefresh);
     if (refresh === 'refresh') out = out.filter((r) => r.p.isRefresh);
     if (s) out = out.filter((r) => r.p.bpNumber.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)));
@@ -295,7 +295,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
           ]}
         />
         <MultiSelect label="Assigned" options={L.employees.map((e) => ({ value: e.id, label: e.displayName, color: e.color }))} value={emps} onChange={setEmps} />
-        <MultiSelect label="Tier" options={[...L.config.tiers.map((t) => ({ value: t.code as TierCode | 'none', label: `${t.code} ${t.label}`, color: t.color })), { value: 'none' as const, label: 'Unscored' }]} value={tiers} onChange={setTiers} />
+        <MultiSelect label="Tier" options={[...L.config.tiers.map((t) => ({ value: t.code as TierCode | 'none' | 'na', label: `${t.code} ${t.label}`, color: t.color })), { value: 'none' as const, label: 'Unscored' }, { value: 'na' as const, label: 'N/A (not tracked)' }]} value={tiers} onChange={setTiers} />
         <Segmented size="sm" label="Refresh filter" value={refresh} onChange={setRefresh} options={[{ value: 'all', label: 'All' }, { value: 'original', label: 'Originals' }, { value: 'refresh', label: 'Refreshes' }]} />
         <span className="filter-spacer" />
         <Button size="sm" icon={<IconColumns size={16} />} onClick={colsPop.toggle} aria-expanded={colsPop.open}>
@@ -514,10 +514,13 @@ function csvValue(k: ColKey, r: Row, L: Lookups, custom: CustomColumn[]): string
     case 'completed': return p.completedDate;
     case 'part': return p.partNumber;
     case 'lineItems': case 'commodity': case 'supplier': case 'obsolescence': case 'otherEng':
+      if (r.complexity.notTracked) return 'N/A';
       return effectiveScore(L.config.criteria.find((c) => c.id === k)!, p.complexity);
-    case 'rangeBoms': return p.complexity.rangeBoms;
-    case 'weighted': return r.complexity.final == null ? '' : Math.round(r.complexity.final * 100) / 100;
-    case 'tier': return r.complexity.tier ? `${r.complexity.tier} ${L.config.tiers.find((t) => t.code === r.complexity.tier)?.label ?? ''}` : 'Incomplete';
+    case 'rangeBoms': return p.complexity.rangeBoms ?? (p.untracked?.includes('rangeBoms') ? 'N/A' : null);
+    case 'weighted': if (r.complexity.notTracked) return 'N/A';
+      return r.complexity.final == null ? '' : Math.round(r.complexity.final * 100) / 100;
+    case 'tier': if (r.complexity.notTracked) return 'N/A';
+      return r.complexity.tier ? `${r.complexity.tier} ${L.config.tiers.find((t) => t.code === r.complexity.tier)?.label ?? ''}` : 'Incomplete';
     case 'notes': return [...p.notes].sort((a, b) => a.at.localeCompare(b.at)).map((n) => `[${n.at.slice(0, 10)} ${n.author}] ${n.text}`).join(' | ');
     case 'tags': return p.tagIds.map((t) => L.tagById.get(t)?.name).filter(Boolean).join('; ');
     case 'refresh': return p.isRefresh ? 'Yes' : 'No';
@@ -525,7 +528,8 @@ function csvValue(k: ColKey, r: Row, L: Lookups, custom: CustomColumn[]): string
     case 'otdRaw': return r.onTimeRaw == null ? '' : r.onTimeRaw ? 'On time' : 'Late';
     case 'otdAdj': return r.onTimeAdjusted == null ? '' : r.onTimeAdjusted ? 'On time' : 'Late';
     case 'exception': return p.deliveryException?.reason ?? '';
-    case 'firstPass': return p.firstPass.status === 'accurate' ? 'First-pass accurate' : 'Corrections required';
+    case 'firstPass': if (p.untracked?.includes('firstPass')) return 'N/A';
+      return p.firstPass.status === 'accurate' ? 'First-pass accurate' : 'Corrections required';
     case 'leadTime': return r.leadTime;
     case 'original': return p.originalId ? store.get(p.originalId)?.bpNumber ?? '' : '';
   }
@@ -682,6 +686,8 @@ function Cell({ col, row, L, custom, align, editing, setEditing }: { col: ColKey
       return td(
         editing ? (
           <input type="number" min={0} className="cell-input al-center" autoFocus defaultValue={p.complexity.rangeBoms ?? ''} onBlur={(ev) => { const raw = ev.target.value; const nv = raw === '' ? null : Math.max(0, Math.floor(Number(raw))); if (nv !== p.complexity.rangeBoms) up({ complexity: { ...p.complexity, rangeBoms: Number.isFinite(nv as number) ? nv : null } }); done(); }} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur(); if (ev.key === 'Escape') done(); }} />
+        ) : p.untracked?.includes('rangeBoms') && p.complexity.rangeBoms == null ? (
+          <span className="na-pill" title="Range BOMs were not tracked for this record">N/A</span>
         ) : (
           <span>{p.complexity.rangeBoms ?? <span className="blank">—</span>}</span>
         ),
@@ -689,7 +695,7 @@ function Cell({ col, row, L, custom, align, editing, setEditing }: { col: ColKey
     case 'weighted':
       return <WeightedCell row={row} />;
     case 'tier':
-      return <td><TierBadge tier={row.complexity.tier} tiers={L.config.tiers} showLabel incomplete /></td>;
+      return <td><TierBadge na={row.complexity.notTracked} tier={row.complexity.tier} tiers={L.config.tiers} showLabel incomplete /></td>;
     case 'notes':
       return <NotesCell p={p} />;
     case 'tags':
@@ -716,7 +722,13 @@ function Cell({ col, row, L, custom, align, editing, setEditing }: { col: ColKey
     case 'firstPass':
       return (
         <td>
-          <Select variant="cell" label="First-pass accuracy" value={p.firstPass.status} onChange={(v) => store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections' })} options={[{ value: 'accurate', label: 'Accurate' }, { value: 'corrections', label: 'Corrections' }]} />
+          <Select
+            variant="cell"
+            label="First-pass accuracy"
+            value={p.untracked?.includes('firstPass') ? 'na' : p.firstPass.status}
+            onChange={(v) => (v === 'na' ? store.setTracked(p.id, 'firstPass', false) : store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections' }))}
+            options={[{ value: 'accurate', label: 'Accurate' }, { value: 'corrections', label: 'Corrections' }, { value: 'na', label: 'N/A', hint: 'Not tracked' }]}
+          />
         </td>
       );
     case 'leadTime':
@@ -752,11 +764,18 @@ function ScoreCell({ p, criterion }: { p: Proposal; criterion: Criterion }) {
     store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bpNumber}` });
     if (p.status === 'completed') store.recalculateComplexity(p.id);
   };
+  const na = !!p.untracked?.includes('complexity');
   return (
     <td className="al-center is-editable score-cell">
-      <button type="button" className={cx('score-chip', score == null && 'is-empty')} onClick={pop.toggle} aria-label={`${criterion.name}: ${score ?? 'not scored'}`} title={score ? `${criterion.definitions[score - 1]}${derived ? ` (from ${count} ${criterion.countLabel?.toLowerCase()})` : ''}` : 'Not scored'}>
-        {score ?? '—'}
-      </button>
+      {na ? (
+        <button type="button" className="na-btn" onClick={pop.toggle} aria-label={`${criterion.name}: not tracked`} title="Complexity was not tracked for this record. Click to score it.">
+          <span className="na-pill">N/A</span>
+        </button>
+      ) : (
+        <button type="button" className={cx('score-chip', score == null && 'is-empty')} onClick={pop.toggle} aria-label={`${criterion.name}: ${score ?? 'not scored'}`} title={score ? `${criterion.definitions[score - 1]}${derived ? ` (from ${count} ${criterion.countLabel?.toLowerCase()})` : ''}` : 'Not scored'}>
+          {score ?? '—'}
+        </button>
+      )}
       <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} width={360}>
         <div className="score-menu">
           <div className="score-menu-head">
@@ -782,6 +801,12 @@ function ScoreCell({ p, criterion }: { p: Proposal; criterion: Criterion }) {
             <span className="score-num">—</span>
             <span className="score-def">Clear (not yet scored)</span>
           </button>
+          {!na && (
+            <button type="button" className="score-opt clear" onClick={() => { store.setTracked(p.id, 'complexity', false); pop.close(); }}>
+              <span className="score-num na">N/A</span>
+              <span className="score-def">Not tracked for this record (left out of complexity analytics)</span>
+            </button>
+          )}
         </div>
       </Popover>
     </td>
@@ -795,6 +820,7 @@ function WeightedCell({ row }: { row: Row }) {
   const p = row.p;
   const cfg = row.complexity.basis === 'snapshot' ? versions.find((v) => v.version === row.complexity.configVersion) ?? L.config : L.config;
   const result = useMemo(() => (pop.open ? computeComplexity(p.complexity, cfg, L.catById.get(p.category)) : null), [pop.open, p.complexity, cfg, L.catById, p.category]);
+  if (row.complexity.notTracked) return <td className="al-right"><span className="na-pill" title="Complexity was not tracked for this record">N/A</span></td>;
   return (
     <td className="al-right">
       <button type="button" className="weighted-btn" onClick={pop.toggle} aria-label="Show calculation breakdown">

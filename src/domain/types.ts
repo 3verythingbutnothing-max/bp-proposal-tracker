@@ -152,8 +152,15 @@ export interface ProposalRound {
   complexitySnapshot: ComplexitySnapshot | null;
   firstPass: FirstPass;
   deliveryException: DeliveryException | null;
+  untracked?: UntrackedField[];
   archivedAt: ISODateTime;
 }
+
+/**
+ * Data a record never had, typically older-year sheets imported without those columns.
+ * Shown as N/A and left out of the matching analytics instead of counting as blank or default.
+ */
+export type UntrackedField = 'complexity' | 'rangeBoms' | 'firstPass';
 
 export interface Proposal {
   /** Stable internal identifier. B&P numbers repeat for refreshes, so they are never the key. */
@@ -185,6 +192,8 @@ export interface Proposal {
   /** Earlier completed rounds (the original, then any refreshes before the current one). */
   rounds: ProposalRound[];
   checklist: ChecklistItem[];
+  /** Fields this record never tracked (shown as N/A). */
+  untracked?: UntrackedField[];
   /** Values for team-defined custom columns, keyed by CustomColumn.id. */
   custom?: Record<string, CustomValue>;
   notes: Note[];

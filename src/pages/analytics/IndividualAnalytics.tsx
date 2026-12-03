@@ -128,6 +128,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
                 <Legend layout="column" items={L.config.tiers.map((t) => ({ key: t.code, label: `${t.code} ${t.label}`, color: t.color, value: s.complexity.byTier[t.code as TierCode] }))} />
               </div>
               {s.complexity.incomplete > 0 && <p className="muted small">{s.complexity.incomplete} completed with incomplete assessment (excluded).</p>}
+              {s.complexity.notTracked > 0 && <p className="muted small">{s.complexity.notTracked} with complexity N/A — not tracked (excluded).</p>}
             </Panel>
           </div>
 
@@ -202,7 +203,7 @@ function History({ done, active }: { employeeId: string; done: Row[]; active: Ro
                 <td>{fmtDate(r.p.kickoffDate)}</td>
                 <td className={cx(r.overdue && 'text-bad')}>{fmtDate(r.p.dueDate)}</td>
                 <td>{fmtDate(r.p.completedDate)}</td>
-                <td><TierBadge tier={r.complexity.tier} tiers={L.config.tiers} incomplete /></td>
+                <td><TierBadge na={r.complexity.notTracked} tier={r.complexity.tier} tiers={L.config.tiers} incomplete /></td>
                 <td>{r.onTimeAdjusted == null ? <span className="muted">—</span> : <span className={cx('outcome', r.onTimeAdjusted ? 'good' : 'bad')}>{r.onTimeAdjusted ? (r.viaException ? 'Exception' : 'On time') : 'Late'}</span>}</td>
                 <td>{r.p.status === 'completed' ? <span className={cx('outcome', r.p.firstPass.status === 'accurate' ? 'good' : 'bad')}>{r.p.firstPass.status === 'accurate' ? 'Accurate' : 'Corrected'}</span> : <span className="muted">—</span>}</td>
                 <td className="num">{r.leadTime ?? '—'}</td>

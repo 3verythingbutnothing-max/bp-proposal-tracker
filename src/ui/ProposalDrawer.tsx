@@ -80,7 +80,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
                   <IconRefresh size={13} /> {roundNo > 1 ? `Refresh #${roundNo}` : 'Refresh'}
                 </span>
               )}
-              <TierBadge tier={row?.complexity.tier ?? null} tiers={L.config.tiers} showLabel incomplete />
+              <TierBadge na={row?.complexity.notTracked} tier={row?.complexity.tier ?? null} tiers={L.config.tiers} showLabel incomplete />
             </div>
           </div>
           <div className="drawer-actions">
@@ -406,6 +406,24 @@ function ComplexityTab({ p }: { p: Proposal }) {
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const readOnly = completed && !unlocked;
+  const na = !!p.untracked?.includes('complexity');
+  if (na && !unlocked) {
+    return (
+      <div className="stack-lg">
+        <div className="na-banner">
+          <div>
+            <b>Complexity: N/A, not tracked.</b> This record has no complexity scores (for example, an older-year sheet without those columns), so it is left out of
+            complexity analytics instead of counting as unscored.
+          </div>
+        </div>
+        <div>
+          <Button size="sm" icon={<IconEdit size={15} />} onClick={() => setUnlocked(true)}>
+            Score it now
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="stack-lg">
       {completed && (
@@ -433,6 +451,11 @@ function ComplexityTab({ p }: { p: Proposal }) {
                 Recalculate with v{L.config.version}
               </Button>
             )}
+            {!snap && !na && (
+              <Button size="sm" variant="ghost" onClick={() => { store.setTracked(p.id, 'complexity', false); toast('Complexity marked N/A (not tracked)', { action: { label: 'Undo', run: () => store.undo() } }); }}>
+                Mark N/A
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -452,6 +475,7 @@ function PerformanceTab({ p }: { p: Proposal }) {
   const [excOther, setExcOther] = useState('');
   const [excNotes, setExcNotes] = useState(p.deliveryException?.notes ?? '');
   const excIsOther = excReason === OTHER;
+  const fpNA = !!p.untracked?.includes('firstPass');
   const excValid = !excIsOther || excOther.trim().length > 0;
   const corrIsOther = !!p.firstPass.reason && !CORRECTION_REASONS.includes(p.firstPass.reason);
   const corrOtherText = corrIsOther ? p.firstPass.reason!.replace(/^Other:\s*/, '') : '';
@@ -483,8 +507,17 @@ function PerformanceTab({ p }: { p: Proposal }) {
         </div>
         <div className="perf-cell">
           <div className="perf-label">First-pass accuracy</div>
-          <div className={cx('perf-value', p.firstPass.status === 'accurate' ? 'good' : 'bad')}>{p.firstPass.status === 'accurate' ? 'Accurate' : 'Corrections required'}</div>
-          <div className="perf-sub">{completed ? 'Counts toward accuracy' : 'Counts once completed'}</div>
+          {fpNA ? (
+            <>
+              <div className="perf-value">N/A</div>
+              <div className="perf-sub">Not tracked, so left out of accuracy</div>
+            </>
+          ) : (
+            <>
+              <div className={cx('perf-value', p.firstPass.status === 'accurate' ? 'good' : 'bad')}>{p.firstPass.status === 'accurate' ? 'Accurate' : 'Corrections required'}</div>
+              <div className="perf-sub">{completed ? 'Counts toward accuracy' : 'Counts once completed'}</div>
+            </>
+          )}
         </div>
       </section>
 
@@ -492,14 +525,15 @@ function PerformanceTab({ p }: { p: Proposal }) {
         <h3>First-pass accuracy</h3>
         <Segmented
           label="First-pass accuracy"
-          value={p.firstPass.status}
-          onChange={(v) => store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections', reason: p.firstPass.reason ?? CORRECTION_REASONS[0] })}
+          value={fpNA ? 'na' : p.firstPass.status}
+          onChange={(v) => (v === 'na' ? store.setTracked(p.id, 'firstPass', false) : store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections', reason: p.firstPass.reason ?? CORRECTION_REASONS[0] }))}
           options={[
             { value: 'accurate', label: 'First-pass accurate' },
             { value: 'corrections', label: 'Corrections required' },
+            { value: 'na', label: 'N/A' },
           ]}
         />
-        {p.firstPass.status === 'corrections' && (
+        {!fpNA && p.firstPass.status === 'corrections' && (
           <div className="form-grid">
             <Field label="Correction reason">
               <Select

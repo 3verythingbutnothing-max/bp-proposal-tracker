@@ -107,7 +107,7 @@ export function Board() {
       if (s && !(p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))) return false;
       if (filters.categoryIds.length && !filters.categoryIds.includes(p.category)) return false;
       if (filters.tagIds.length && !filters.tagIds.some((t) => p.tagIds.includes(t))) return false;
-      if (filters.tiers.length && !filters.tiers.includes(r.complexity.tier ?? 'none')) return false;
+      if (filters.tiers.length && !filters.tiers.includes(r.complexity.notTracked ? 'na' : r.complexity.tier ?? 'none')) return false;
       if (filters.refresh === 'original' && p.isRefresh) return false;
       if (filters.refresh === 'refresh' && !p.isRefresh) return false;
       return dueOk(p.dueDate, p.status === 'active', r.overdue);
@@ -149,7 +149,7 @@ export function Board() {
         <MultiSelect label="Tag" searchable options={L.activeTags.map((t) => ({ value: t.id, label: t.name, color: t.color }))} value={filters.tagIds} onChange={(v) => setF({ tagIds: v })} />
         <MultiSelect
           label="Complexity"
-          options={[...L.config.tiers.map((t) => ({ value: t.code as TierCode | 'none', label: `${t.code} ${t.label}`, color: t.color })), { value: 'none' as const, label: 'Unscored' }]}
+          options={[...L.config.tiers.map((t) => ({ value: t.code as TierCode | 'none' | 'na', label: `${t.code} ${t.label}`, color: t.color })), { value: 'none' as const, label: 'Unscored' }, { value: 'na' as const, label: 'N/A (not tracked)' }]}
           value={filters.tiers}
           onChange={(v) => setF({ tiers: v })}
         />
@@ -497,7 +497,7 @@ function ProposalCard({ row, today, done }: { row: Row; today: string; done?: bo
           </span>
         )}
         <span className="card-spacer" />
-        <TierBadge tier={row.complexity.tier} tiers={L.config.tiers} incomplete={!done} />
+        <TierBadge na={row.complexity.notTracked} tier={row.complexity.tier} tiers={L.config.tiers} incomplete={!done} />
       </div>
       <CardPartNumber p={p} done={!!done} editing={editingPart} setEditing={setEditingPart} />
       <div className="card-mid">

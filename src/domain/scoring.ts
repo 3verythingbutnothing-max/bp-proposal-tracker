@@ -162,6 +162,8 @@ export interface ProposalComplexity {
   /** `snapshot` = frozen at completion under `configVersion`; `live` = current configuration. */
   basis: 'snapshot' | 'live';
   configVersion: number;
+  /** The record never tracked complexity (shown as N/A, left out of complexity analytics). */
+  notTracked?: boolean;
 }
 
 /**
@@ -173,6 +175,9 @@ export function proposalComplexity(
   config: ComplexityConfig,
   category?: Pick<Category, 'rangeBomsApply' | 'criteria'>,
 ): ProposalComplexity {
+  if (p.untracked?.includes('complexity')) {
+    return { final: null, rounded: null, tier: null, complete: false, basis: 'live', configVersion: config.version, notTracked: true };
+  }
   if (p.status === 'completed' && p.complexitySnapshot) {
     const s = p.complexitySnapshot;
     return { final: s.final, rounded: s.rounded, tier: s.tier, complete: true, basis: 'snapshot', configVersion: s.configVersion };

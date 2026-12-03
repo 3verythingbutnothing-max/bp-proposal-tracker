@@ -28,7 +28,7 @@ export function Overview() {
     const fpa = firstPassStats(ytd);
     const upcoming = active.filter((r) => r.p.dueDate && r.p.dueDate >= today && diffDays(today, r.p.dueDate) <= 14).sort((a, b) => (a.p.dueDate ?? '').localeCompare(b.p.dueDate ?? ''));
     const high = active.filter((r) => r.complexity.tier === 'C4' || r.complexity.tier === 'C5').sort((a, b) => (b.complexity.final ?? 0) - (a.complexity.final ?? 0));
-    const unscored = active.filter((r) => !r.complexity.complete);
+    const unscored = active.filter((r) => !r.complexity.complete && !r.complexity.notTracked);
     const recent = rows
       .filter((r) => !r.historical)
       .flatMap((r) => r.p.activity.map((a) => ({ a, r })))
@@ -142,7 +142,7 @@ export function Overview() {
           count={m.high.length}
           rows={m.high}
           empty="No active C4 or C5 proposals."
-          right={(r) => <TierBadge tier={r.complexity.tier} tiers={L.config.tiers} />}
+          right={(r) => <TierBadge na={r.complexity.notTracked} tier={r.complexity.tier} tiers={L.config.tiers} />}
           more={() => navigate('board', { tier: 'C4,C5' })}
         />
       </div>

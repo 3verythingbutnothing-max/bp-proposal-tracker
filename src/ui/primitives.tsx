@@ -94,7 +94,8 @@ export function CategoryChip({ category, compact }: { category?: Category; compa
   );
 }
 
-export function TierBadge({ tier, tiers, showLabel, incomplete }: { tier: TierCode | null; tiers: Tier[]; showLabel?: boolean; incomplete?: boolean }) {
+export function TierBadge({ tier, tiers, showLabel, incomplete, na }: { tier: TierCode | null; tiers: Tier[]; showLabel?: boolean; incomplete?: boolean; na?: boolean }) {
+  if (na) return <span className="tier tier-na" title="Complexity was not tracked for this record">N/A</span>;
   if (!tier) {
     return incomplete ? <span className="tier tier-none" title="Complexity assessment incomplete">Unscored</span> : null;
   }

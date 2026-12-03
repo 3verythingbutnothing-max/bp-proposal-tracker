@@ -141,3 +141,20 @@ describe('periods, attribution and empty data', () => {
     expect(previousPeriod(makePeriod('ytd', 2026, 1, ctx.today))).toMatchObject({ start: '2025-01-01', end: '2025-11-20' });
   });
 });
+
+describe('not-tracked data', () => {
+  it('leaves N/A records out of complexity and first-pass stats', async () => {
+    const { complexityStats, firstPassStats } = await import('../src/domain/analytics');
+    const mk = (untracked: string[], status: 'accurate' | 'corrections', complexity: { complete: boolean; final: number | null; tier: string | null; notTracked?: boolean }) =>
+      ({ p: { untracked, firstPass: { status } }, complexity }) as never;
+    const rows = [
+      mk([], 'accurate', { complete: true, final: 2, tier: 'C2' }),
+      mk([], 'corrections', { complete: false, final: null, tier: null }),
+      mk(['complexity', 'firstPass'], 'accurate', { complete: false, final: null, tier: null, notTracked: true }),
+    ];
+    const cs = complexityStats(rows);
+    expect(cs).toMatchObject({ assessed: 1, incomplete: 1, notTracked: 1 });
+    const fp = firstPassStats(rows);
+    expect(fp).toMatchObject({ eligible: 2, accurate: 1, notTracked: 1, rate: 0.5 });
+  });
+});

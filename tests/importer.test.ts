@@ -71,3 +71,75 @@ describe('import', () => {
     expect(c[4].proposal.complexity.scores.lineItems).toBeNull();
   });
 });
+
+describe('older-year sheets', () => {
+  const oldSheet = [
+    ['FY2024 Spares B&P log'],
+    [],
+    ['BNP #', 'Analyst', 'Date Due', 'Completed On', 'Customer'],
+    ['B&P-24-0001', 'Emily', '3/15/2024', 'Mar 14, 2024', 'Navy'],
+    ['B&P-24-0002', 'Pat Former', '04/01/2024', '2024/04/03', 'Army'],
+    ['BNP #', 'Analyst', 'Date Due', 'Completed On', 'Customer'],
+    ['', '', '', '', ''],
+    ['B&P-24-0003', 'Jay', '5/1/2024', '', 'Navy'],
+  ];
+
+  it('finds the title row under a heading and matches differently named columns', async () => {
+    const { detectHeaderRow, dataRows } = await import('../src/domain/importer');
+    const h = detectHeaderRow(oldSheet);
+    expect(h).toBe(2);
+    expect(dataRows(oldSheet, h)).toHaveLength(3); // blank row and repeated header dropped
+    expect(autoMap(oldSheet[h])).toEqual(['bpNumber', 'assignee', 'due', 'completed', 'ignore']);
+    expect(autoMap(['Date Completed (MM/DD)', 'B&P No.', 'First Pass'])).toEqual(['completed', 'bpNumber', 'firstPass']);
+  });
+
+  it('marks data the sheet never had as not tracked instead of blank or default', async () => {
+    const { dataRows, unknownNames } = await import('../src/domain/importer');
+    const rows = dataRows(oldSheet, 2);
+    const mapping = autoMap(oldSheet[2]);
+    expect(unknownNames(rows, mapping, DEFAULT_EMPLOYEES)).toEqual(['Pat Former']);
+    const former = { id: 'emp-former', fullName: 'Pat Former', displayName: 'Pat', initials: 'PF', color: '#333', active: false, order: 9 };
+    const col = { id: 'col-cust', name: 'Customer', type: 'select' as const, options: ['Navy', 'Army'], categories: [], createdAt: '' };
+    const c = buildCandidates({
+      ...base,
+      employees: [...DEFAULT_EMPLOYEES, former],
+      rows,
+      mapping: [...mapping.slice(0, 4), 'custom:col-cust'],
+      customColumns: [col],
+      nameMap: { 'pat former': 'emp-former' },
+      defaultCategory: 'spares',
+      existing: [],
+    });
+    expect(c.every((x) => x.errors.length === 0)).toBe(true);
+    const [a, b, active] = c.map((x) => x.proposal);
+    expect(a.completedDate).toBe('2024-03-14');
+    expect(b.completedDate).toBe('2024-04-03');
+    expect(b.assigneeId).toBe('emp-former');
+    expect(a.untracked).toEqual(['complexity', 'rangeBoms', 'firstPass']);
+    expect(a.complexitySnapshot).toBeNull();
+    expect(a.custom).toEqual({ 'col-cust': 'Navy' });
+    // Active work stays tracked: it should still get scored.
+    expect(active.status).toBe('active');
+    expect(active.untracked).toEqual([]);
+    // No warnings for columns the sheet simply doesn't have.
+    expect(c[0].warnings).toEqual([]);
+  });
+
+  it('skips rows for names set to skip', () => {
+    const c = buildCandidates({ ...base, rows: [['B&P-1', 'Nobody', '2024-01-02']], mapping: ['bpNumber', 'assignee', 'completed'], nameMap: { nobody: 'skip' }, defaultCategory: 'spares', existing: [] });
+    expect(c[0].include).toBe(false);
+    expect(c[0].errors).toEqual([]);
+  });
+
+  it('reads first-pass values and guesses new column types', async () => {
+    const { inferColumnType } = await import('../src/domain/importer');
+    const c = buildCandidates({ ...base, rows: [['B&P-1', 'Emily', '2024-01-02', 'Yes'], ['B&P-2', 'Emily', '2024-01-03', 'Corrections']], mapping: ['bpNumber', 'assignee', 'completed', 'firstPass'], defaultCategory: 'spares', existing: [] });
+    expect(c.map((x) => x.proposal.firstPass.status)).toEqual(['accurate', 'corrections']);
+    expect(c[0].proposal.untracked).not.toContain('firstPass');
+    expect(inferColumnType(['1/2/2024', '2024-03-04'])).toBe('date');
+    expect(inferColumnType(['$1,200', '35'])).toBe('number');
+    expect(inferColumnType(['Y', 'n', 'x'])).toBe('checkbox');
+    expect(inferColumnType(['Navy', 'Army', 'Navy', 'Army'])).toBe('select');
+    expect(parseDate('5-Mar-24')).toBe('2024-03-05');
+  });
+});

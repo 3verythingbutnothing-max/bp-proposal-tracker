@@ -24,6 +24,7 @@ import type {
   CustomColumn,
   CustomColumnType,
   CustomValue,
+  UntrackedField,
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
 import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
@@ -88,6 +89,8 @@ export function normalizeProposal(p: Proposal): Proposal {
 }
 
 /** Fill settings and collections added in later versions so older data still loads. */
+const UNTRACKED_LABEL: Record<UntrackedField, string> = { complexity: 'Complexity', rangeBoms: 'Range BOMs', firstPass: 'First-pass accuracy' };
+
 function cleanOptions(list: string[]): string[] {
   return [...new Set(list.map((o) => o.trim()).filter(Boolean))];
 }
@@ -377,6 +380,11 @@ class Store {
       out.push(this.act('exception', next.deliveryException ? `Delivery exception recorded: ${next.deliveryException.reason}` : 'Delivery exception removed'));
     if (prev.bpNumber !== next.bpNumber) out.push(this.act('edited', `B&P number changed from ${prev.bpNumber} to ${next.bpNumber}`));
     if (prev.partNumber !== next.partNumber) out.push(this.act('partNumber', partNumberSummary(prev.partNumber, next.partNumber)));
+    for (const f of ['complexity', 'rangeBoms', 'firstPass'] as const) {
+      const was = !!prev.untracked?.includes(f);
+      const is = !!next.untracked?.includes(f);
+      if (was !== is) out.push(this.act('edited', `${UNTRACKED_LABEL[f]} ${is ? 'marked N/A (not tracked)' : 'now tracked'}`));
+    }
     for (const col of this.state.data.settings.customColumns) {
       const a = prev.custom?.[col.id] ?? null;
       const b = next.custom?.[col.id] ?? null;
@@ -449,6 +457,14 @@ class Store {
     const prev = this.get(id);
     if (!prev) return;
     let next: Proposal = { ...prev, ...patch };
+    // Entering data a record never tracked makes it tracked from now on.
+    if (prev.untracked?.length && patch.untracked === undefined) {
+      const drop = new Set<UntrackedField>();
+      if (patch.complexity && JSON.stringify(patch.complexity.scores) !== JSON.stringify(prev.complexity.scores)) drop.add('complexity');
+      if (patch.complexity && patch.complexity.rangeBoms !== prev.complexity.rangeBoms) drop.add('rangeBoms');
+      if (patch.firstPass) drop.add('firstPass');
+      if (drop.size) next.untracked = prev.untracked.filter((f) => !drop.has(f));
+    }
     if (patch.assigneeId && patch.assigneeId !== prev.assigneeId && next.status === 'active' && patch.order == null) {
       next.order = this.nextOrder(patch.assigneeId);
     }
@@ -586,6 +602,7 @@ class Store {
       complexitySnapshot: prev.complexitySnapshot,
       firstPass: prev.firstPass,
       deliveryException: prev.deliveryException,
+      untracked: prev.untracked ?? [],
       archivedAt: now(),
     };
     const assigneeId = opts.assigneeId ?? prev.assigneeId;
@@ -609,6 +626,8 @@ class Store {
       complexitySnapshot: null,
       firstPass: { status: this.state.data.settings.defaultFirstPass },
       deliveryException: null,
+      // The new round is tracked in full, whatever the older round lacked.
+      untracked: [],
       partNumber,
       order: this.nextOrder(assigneeId),
       rounds: [...prev.rounds, round],
@@ -651,6 +670,15 @@ class Store {
 
   setFirstPass(id: string, fp: FirstPass) {
     this.updateProposal(id, { firstPass: fp });
+  }
+
+  /** Mark a field as never tracked (N/A) or tracked again. */
+  setTracked(id: string, field: UntrackedField, tracked: boolean) {
+    const p = this.get(id);
+    if (!p) return;
+    const cur = p.untracked ?? [];
+    if (tracked === !cur.includes(field)) return;
+    this.updateProposal(id, { untracked: tracked ? cur.filter((f) => f !== field) : [...cur, field] }, { undo: `${tracked ? 'Track' : 'Mark N/A'} on ${p.bpNumber}` });
   }
 
   deleteProposal(id: string) {
@@ -803,6 +831,15 @@ class Store {
     this.commit({ employees: [...employees, emp] });
     return emp.id;
   }
+  /** Add people found in an imported sheet (for example former team members, added archived). */
+  importEmployees(list: Employee[]) {
+    if (!list.length) return;
+    const employees = this.state.data.employees;
+    let order = employees.length ? Math.max(...employees.map((x) => x.order)) + 1 : 0;
+    const fresh = list.filter((e) => !employees.some((x) => x.id === e.id)).map((e) => ({ ...e, order: order++ }));
+    this.commit({ employees: [...employees, ...fresh] });
+  }
+
   updateEmployee(id: string, patch: Partial<Employee>) {
     this.commit({ employees: this.state.data.employees.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
   }
@@ -843,8 +880,8 @@ class Store {
     return this.state.data.settings.customColumns;
   }
 
-  addCustomColumn(input: { name: string; type: CustomColumnType; options?: string[]; categories?: CategoryId[] }): string {
-    const id = uid('col');
+  addCustomColumn(input: { id?: string; name: string; type: CustomColumnType; options?: string[]; categories?: CategoryId[] }): string {
+    const id = input.id ?? uid('col');
     const col: CustomColumn = {
       id,
       name: input.name.trim(),

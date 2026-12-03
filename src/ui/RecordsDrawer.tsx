@@ -71,7 +71,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
                     <td>{fmtDate(r.p.dueDate)}</td>
                     <td>{fmtDate(r.p.completedDate)}</td>
                     <td>
-                      <TierBadge tier={r.complexity.tier} tiers={L.config.tiers} incomplete />
+                      <TierBadge na={r.complexity.notTracked} tier={r.complexity.tier} tiers={L.config.tiers} incomplete />
                     </td>
                     <td>
                       {r.onTimeAdjusted == null ? (

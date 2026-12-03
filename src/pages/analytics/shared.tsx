@@ -119,7 +119,7 @@ export function FirstPassDonut({ s, rows, title, size = 210 }: { s: Summary; row
     { key: 'accurate', label: 'First-pass accurate', value: f.accurate, color: OUTCOME.good },
     { key: 'corrections', label: 'Corrections required', value: f.corrections, color: OUTCOME.bad },
   ];
-  const pick = (k: string) => openRecords({ title: `${title} — ${slices.find((x) => x.key === k)?.label}`, ids: rows.filter((r) => r.p.firstPass.status === k).map((r) => r.key) });
+  const pick = (k: string) => openRecords({ title: `${title} — ${slices.find((x) => x.key === k)?.label}`, ids: rows.filter((r) => r.p.firstPass.status === k && !r.p.untracked?.includes('firstPass')).map((r) => r.key) });
   return (
     <div className="outcome-block">
       <Donut slices={slices} centerValue={fmtPct(f.rate)} centerLabel="Accurate" size={size} ariaLabel={`${title}: ${fmtPct(f.rate)}`} onSlice={pick} />
@@ -127,6 +127,7 @@ export function FirstPassDonut({ s, rows, title, size = 210 }: { s: Summary; row
         <Legend layout="column" items={slices.map((x) => ({ key: x.key, label: x.label, color: x.color, value: x.value }))} onClick={pick} />
         <dl className="stat-list">
           <div><dt>Completed proposals</dt><dd>{f.eligible}</dd></div>
+          {f.notTracked > 0 && <div><dt>Not tracked (N/A, excluded)</dt><dd>{f.notTracked}</dd></div>}
         </dl>
       </div>
     </div>

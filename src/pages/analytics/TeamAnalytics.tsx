@@ -434,8 +434,13 @@ function ComplexityMix({ done, employees, s, rec }: { done: Row[]; employees: Re
           />
           <Legend layout="column" items={tiers.map((t) => ({ key: t.code, label: `${t.code} ${t.label}`, color: t.color, value: `${s.complexity.byTier[t.code]} · ${fmtPct(s.complexity.assessed ? s.complexity.byTier[t.code] / s.complexity.assessed : null, 0)}` }))} />
           {s.complexity.incomplete > 0 && (
-            <button type="button" className="link-btn text-warn" onClick={() => rec('Completed with incomplete complexity', done.filter((r) => !r.complexity.complete))}>
+            <button type="button" className="link-btn text-warn" onClick={() => rec('Completed with incomplete complexity', done.filter((r) => !r.complexity.complete && !r.complexity.notTracked))}>
               {s.complexity.incomplete} completed with incomplete assessment (excluded)
+            </button>
+          )}
+          {s.complexity.notTracked > 0 && (
+            <button type="button" className="link-btn muted" onClick={() => rec('Completed with complexity not tracked (N/A)', done.filter((r) => r.complexity.notTracked))}>
+              {s.complexity.notTracked} with complexity N/A — not tracked (excluded)
             </button>
           )}
         </div>

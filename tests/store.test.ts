@@ -242,3 +242,20 @@ describe('custom tracker columns', () => {
     expect(normalizeData(old).settings.customColumns).toEqual([]);
   });
 });
+
+describe('not-tracked fields', () => {
+  it('scoring or setting first-pass makes a field tracked again; N/A can be set by hand', () => {
+    const p = store.data.proposals.find((x) => x.status === 'completed')!;
+    store.updateProposal(p.id, { untracked: ['complexity', 'rangeBoms', 'firstPass'] });
+    expect(store.rows(today).find((r) => r.key === p.id)!.complexity.notTracked).toBe(true);
+    store.setFirstPass(p.id, { status: 'accurate' });
+    expect(store.get(p.id)!.untracked).toEqual(['complexity', 'rangeBoms']);
+    const c = structuredClone(store.get(p.id)!.complexity);
+    c.scores.lineItems = 3;
+    store.updateProposal(p.id, { complexity: c });
+    expect(store.get(p.id)!.untracked).toEqual(['rangeBoms']);
+    store.setTracked(p.id, 'firstPass', false);
+    expect(store.get(p.id)!.untracked).toEqual(['rangeBoms', 'firstPass']);
+    expect(store.get(p.id)!.activity.at(-1)?.summary).toContain('First-pass accuracy marked N/A');
+  });
+});
