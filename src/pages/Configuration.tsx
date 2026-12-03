@@ -4,21 +4,23 @@ import { downloadText, toCSV } from '../domain/csv';
 import { fmtDateTime, MONTHS_SHORT, todayISO } from '../domain/dates';
 import { defaultScoringConfig } from '../domain/defaults';
 import { emptyComplexity, validateScoringConfig } from '../domain/scoring';
-import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, Settings, Tag } from '../domain/types';
+import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, CustomColumn, Settings, Tag } from '../domain/types';
 import { CRITERION_IDS } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { ComplexityScorer } from '../ui/ComplexityScorer';
-import { IconArchive, IconChevronDown, IconDownload, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
+import { IconArchive, IconChevronDown, IconDownload, IconEdit, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
 import { SlideIndicator, useSlideIndicator } from '../ui/slide';
-import { Avatar, Button, ColorPicker, Field, Modal, Popover, Segmented, Toggle, cx, usePopover } from '../ui/primitives';
+import { Avatar, Button, CategoryChip, ColorPicker, Field, IconButton, Modal, Popover, Segmented, Select, Toggle, cx, usePopover } from '../ui/primitives';
 import { EMPLOYEE_SWATCHES, TAG_SWATCHES } from '../ui/uiConstants';
+import { CustomColumnModal, removeColumn, typeLabel, useColumnUsage } from '../ui/CustomColumns';
 
 const SECTIONS = [
   { key: 'team', label: 'Team members' },
   { key: 'categories', label: 'Proposal categories' },
+  { key: 'columns', label: 'Tracker columns' },
   { key: 'tags', label: 'Tags' },
   { key: 'scoring', label: 'Complexity scoring' },
   { key: 'analytics', label: 'Analytics settings' },
@@ -46,6 +48,7 @@ export function Configuration() {
         <div className="config-body" key={section}>
           {section === 'team' && <TeamSection />}
           {section === 'categories' && <CategoriesSection />}
+          {section === 'columns' && <ColumnsSection />}
           {section === 'tags' && <TagsSection />}
           {section === 'scoring' && <ScoringSection />}
           {section === 'analytics' && <AnalyticsSection />}
@@ -210,10 +213,7 @@ function CategoriesSection() {
               <Toggle checked={c.usesPlanningStart} onChange={(v) => store.updateCategory(c.id, { usesPlanningStart: v })} label="Planning Start Date field" />
               <label className="inline-field">
                 <span>Lead-time baseline</span>
-                <select className="input input-sm" value={c.leadTimeBaseline} onChange={(e) => store.updateCategory(c.id, { leadTimeBaseline: e.target.value as 'kickoff' | 'planningStart' })}>
-                  <option value="kickoff">Kickoff date</option>
-                  <option value="planningStart">Planning start date</option>
-                </select>
+                <Select size="sm" label="Lead-time baseline" value={c.leadTimeBaseline} onChange={(v) => store.updateCategory(c.id, { leadTimeBaseline: v })} options={[{ value: 'kickoff', label: 'Kickoff date' }, { value: 'planningStart', label: 'Planning start date' }]} />
               </label>
               <div className="crit-checks">
                 <span className="field-label">Scoring criteria</span>
@@ -317,6 +317,67 @@ function TagsSection() {
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New tag name" aria-label="New tag name" onKeyDown={(e) => e.key === 'Enter' && add()} />
         <Button variant="primary" icon={<IconPlus size={16} />} onClick={add} disabled={!name.trim()}>Add tag</Button>
       </div>
+    </section>
+  );
+}
+
+/* ───────────── Tracker columns ───────────── */
+
+function ColumnsSection() {
+  const L = useLookups();
+  const cols = useData((d) => d.settings.customColumns);
+  const usage = useColumnUsage();
+  const [modal, setModal] = useState<{ column: CustomColumn | null } | null>(null);
+  return (
+    <section className="config-section">
+      <div className="section-row">
+        <h2>Tracker columns</h2>
+        <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setModal({ column: null })}>
+          Add column
+        </Button>
+      </div>
+      <p className="muted">
+        Add your own columns to the Proposal Tracker: text, numbers, dates, dropdowns or checkboxes. Custom columns are shared with everyone and can be edited
+        right in the table. To hide a standard column just for yourself, use the <b>Columns</b> button on the tracker.
+      </p>
+      <div className="config-table">
+        <div className="config-row config-row-head col-grid">
+          <span>Order</span>
+          <span>Name</span>
+          <span>Type</span>
+          <span>Shown on</span>
+          <span className="num">Filled</span>
+          <span />
+        </div>
+        {cols.map((c, i) => (
+          <div key={c.id} className="config-row col-grid">
+            <span className="order-btns">
+              <button type="button" className="icon-btn icon-btn-sm" onClick={() => store.moveCustomColumn(c.id, -1)} aria-label={`Move ${c.name} left`} disabled={i === 0}>↑</button>
+              <button type="button" className="icon-btn icon-btn-sm" onClick={() => store.moveCustomColumn(c.id, 1)} aria-label={`Move ${c.name} right`} disabled={i === cols.length - 1}>↓</button>
+            </span>
+            <span className="strong">
+              {c.name}
+              {c.type === 'select' && <span className="muted small"> · {c.options.length} choice{c.options.length === 1 ? '' : 's'}</span>}
+            </span>
+            <span><span className="opt-type">{typeLabel(c.type)}</span></span>
+            <span className="col-cats">
+              {c.categories.length ? c.categories.map((id) => <CategoryChip key={id} category={L.catById.get(id)} compact />) : <span className="muted small">All categories</span>}
+            </span>
+            <span className="num">
+              {usage.get(c.id) ?? 0}
+              <span className="m-label-inline"> filled</span>
+            </span>
+            <span className="col-actions">
+              <Button size="sm" variant="ghost" icon={<IconEdit size={15} />} onClick={() => setModal({ column: c })}>Edit</Button>
+              <IconButton className="icon-btn-sm" label={`Remove ${c.name}`} onClick={() => removeColumn(c)}>
+                <IconTrash size={15} />
+              </IconButton>
+            </span>
+          </div>
+        ))}
+        {!cols.length && <div className="config-empty">No custom columns yet. Add one to track anything the standard columns don’t cover.</div>}
+      </div>
+      <CustomColumnModal open={!!modal} column={modal?.column} onClose={() => setModal(null)} />
     </section>
   );
 }
@@ -490,11 +551,7 @@ function ScoringSection() {
             <h3>Calculation</h3>
             <div className="form-grid form-grid-3">
               <Field label="Rounding for tier classification">
-                <select className="input" value={draft.rounding} onChange={(e) => setDraft((d) => ({ ...d, rounding: e.target.value as ComplexityConfig['rounding'] }))}>
-                  <option value="nearest">Nearest integer</option>
-                  <option value="floor">Round down</option>
-                  <option value="ceil">Round up</option>
-                </select>
+                <Select label="Rounding for tier classification" value={draft.rounding} onChange={(v) => setDraft((d) => ({ ...d, rounding: v }))} options={[{ value: 'nearest', label: 'Nearest integer' }, { value: 'floor', label: 'Round down' }, { value: 'ceil', label: 'Round up' }] as { value: ComplexityConfig['rounding']; label: string }[]} />
               </Field>
               <Field label="Maximum score">
                 <input className="input" type="number" min={1} value={draft.maxScore} onChange={(e) => setDraft((d) => ({ ...d, maxScore: Number(e.target.value) }))} />
@@ -538,9 +595,7 @@ function ScoringSection() {
           <div className="sub-panel">
             <div className="section-row">
               <h3>Live calculator</h3>
-              <select className="input input-sm" value={calcCat} onChange={(e) => setCalcCat(e.target.value as CategoryId)} aria-label="Calculator category">
-                {L.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <Select size="sm" label="Calculator category" value={calcCat} onChange={setCalcCat} options={L.categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))} />
             </div>
             <p className="muted small">Uses the draft above.</p>
             <ComplexityScorer inputs={calc} onChange={setCalc} config={draft} category={L.catById.get(calcCat)} />

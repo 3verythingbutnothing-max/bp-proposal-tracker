@@ -191,3 +191,54 @@ describe('single source of truth workflows', () => {
     expect(store.data.employees.find((e) => e.id === 'emp-giselle')!.color).toBe('#8A4FBF');
   });
 });
+
+describe('custom tracker columns', () => {
+  it('adds, edits, fills, removes and restores a column', () => {
+    const id = store.addCustomColumn({ name: '  Customer ', type: 'select', options: ['Navy', ' Army ', 'Navy', ''], categories: ['spares'] });
+    const col = store.customColumns.find((c) => c.id === id)!;
+    expect(col.name).toBe('Customer');
+    expect(col.options).toEqual(['Navy', 'Army']);
+    expect(col.categories).toEqual(['spares']);
+
+    const p = store.data.proposals.find((x) => x.category === 'spares')!;
+    store.setCustomValue(p.id, id, 'Army');
+    expect(store.get(p.id)!.custom?.[id]).toBe('Army');
+    expect(store.get(p.id)!.activity.at(-1)?.summary).toBe('Customer set to Army');
+    store.undo();
+    expect(store.get(p.id)!.custom?.[id]).toBeUndefined();
+    store.setCustomValue(p.id, id, 'Navy');
+
+    store.updateCustomColumn(id, { name: 'End customer', options: ['Navy', 'Air Force'] });
+    expect(store.customColumns[0].name).toBe('End customer');
+    expect(store.customColumns[0].options).toEqual(['Navy', 'Air Force']);
+
+    const removed = store.removeCustomColumn(id)!;
+    expect(store.customColumns).toHaveLength(0);
+    // Values are kept so restoring brings them back.
+    expect(store.get(p.id)!.custom?.[id]).toBe('Navy');
+    store.restoreCustomColumn(removed.column, removed.index);
+    expect(store.customColumns.map((c) => c.id)).toEqual([id]);
+  });
+
+  it('clears empty values and ignores unknown columns', () => {
+    const id = store.addCustomColumn({ name: 'Value', type: 'number' });
+    const p = store.data.proposals[0];
+    store.setCustomValue(p.id, id, 42);
+    expect(store.get(p.id)!.custom?.[id]).toBe(42);
+    store.setCustomValue(p.id, id, '');
+    expect(store.get(p.id)!.custom?.[id]).toBeUndefined();
+    const before = store.get(p.id);
+    store.setCustomValue(p.id, 'col-missing', 'x');
+    expect(store.get(p.id)).toBe(before);
+  });
+
+  it('reorders columns and loads older settings without the field', async () => {
+    const a = store.addCustomColumn({ name: 'A', type: 'text' });
+    const b = store.addCustomColumn({ name: 'B', type: 'date' });
+    store.moveCustomColumn(b, -1);
+    expect(store.customColumns.map((c) => c.id)).toEqual([b, a]);
+    const { normalizeData } = await import('../src/state/store');
+    const old = { ...store.data, settings: { ...store.data.settings, customColumns: undefined as never } };
+    expect(normalizeData(old).settings.customColumns).toEqual([]);
+  });
+});

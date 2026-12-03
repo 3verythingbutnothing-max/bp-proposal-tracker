@@ -9,6 +9,7 @@ import type {
   ActivityType,
   AppData,
   Category,
+  CategoryId,
   ChecklistItem,
   ComplexityConfig,
   DeliveryException,
@@ -20,6 +21,9 @@ import type {
   ProposalRound,
   Settings,
   Tag,
+  CustomColumn,
+  CustomColumnType,
+  CustomValue,
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
 import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
@@ -81,6 +85,26 @@ export function useLocalUser(): string {
 /** Fill fields added in later schema versions so older saved or imported records still load. */
 export function normalizeProposal(p: Proposal): Proposal {
   return p.rounds && p.checklist && p.collaboratorIds ? p : { ...p, rounds: p.rounds ?? [], checklist: p.checklist ?? [], collaboratorIds: p.collaboratorIds ?? [] };
+}
+
+/** Fill settings and collections added in later versions so older data still loads. */
+function cleanOptions(list: string[]): string[] {
+  return [...new Set(list.map((o) => o.trim()).filter(Boolean))];
+}
+
+function customSummary(col: CustomColumn, v: CustomValue): string {
+  if (v == null) return `${col.name} cleared`;
+  if (col.type === 'checkbox') return `${col.name} ${v ? 'checked' : 'unchecked'}`;
+  if (col.type === 'date') return `${col.name} set to ${fmtDate(String(v), true)}`;
+  return `${col.name} set to ${v}`;
+}
+
+export function normalizeData(data: AppData): AppData {
+  return { ...data, tasks: data.tasks ?? [], settings: normalizeSettings(data.settings), proposals: data.proposals.map(normalizeProposal) };
+}
+
+function normalizeSettings(s: Settings): Settings {
+  return s && Array.isArray(s.customColumns) ? s : { ...DEFAULT_SETTINGS, ...s, customColumns: s?.customColumns ?? [] };
 }
 
 type BoardItem = { kind: 'proposal'; item: Proposal } | { kind: 'task'; item: ActionTask };
@@ -177,7 +201,7 @@ class Store {
       data = generateSeed(todayISO());
       await repo.save(data, new Set(ALL_COLLECTIONS));
     }
-    data = { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal) };
+    data = normalizeData(data);
     this.state = { ...this.state, data, ready: true, storageLabel: repo.label, live: repo.status?.() ?? 'local' };
     this.emit();
   }
@@ -195,7 +219,7 @@ class Store {
     for (const [c, list] of byCol) {
       if (c === 'settings' || c === 'meta') {
         const last = list[list.length - 1];
-        if (last.v) (patch as Record<string, unknown>)[c] = last.v;
+        if (last.v) (patch as Record<string, unknown>)[c] = c === 'settings' ? normalizeSettings(last.v as Settings) : last.v;
         continue;
       }
       const key = c === 'scoringVersions' ? 'version' : 'id';
@@ -222,7 +246,7 @@ class Store {
   }
 
   private replaceFromRemote(data: AppData) {
-    this.state = { ...this.state, data: { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal) } };
+    this.state = { ...this.state, data: normalizeData(data) };
     this.emit();
   }
 
@@ -353,6 +377,11 @@ class Store {
       out.push(this.act('exception', next.deliveryException ? `Delivery exception recorded: ${next.deliveryException.reason}` : 'Delivery exception removed'));
     if (prev.bpNumber !== next.bpNumber) out.push(this.act('edited', `B&P number changed from ${prev.bpNumber} to ${next.bpNumber}`));
     if (prev.partNumber !== next.partNumber) out.push(this.act('partNumber', partNumberSummary(prev.partNumber, next.partNumber)));
+    for (const col of this.state.data.settings.customColumns) {
+      const a = prev.custom?.[col.id] ?? null;
+      const b = next.custom?.[col.id] ?? null;
+      if (a !== b) out.push(this.act('custom', customSummary(col, b)));
+    }
     out.push(...this.collabActivity(prev.collaboratorIds ?? [], next.collaboratorIds ?? []));
     return out;
   }
@@ -808,6 +837,75 @@ class Store {
     this.commit({ settings: { ...this.state.data.settings, ...patch } });
   }
 
+  /* ───────────── custom columns ───────────── */
+
+  get customColumns(): CustomColumn[] {
+    return this.state.data.settings.customColumns;
+  }
+
+  addCustomColumn(input: { name: string; type: CustomColumnType; options?: string[]; categories?: CategoryId[] }): string {
+    const id = uid('col');
+    const col: CustomColumn = {
+      id,
+      name: input.name.trim(),
+      type: input.type,
+      options: input.type === 'select' ? cleanOptions(input.options ?? []) : [],
+      categories: input.categories ?? [],
+      createdAt: now(),
+    };
+    this.updateSettings({ customColumns: [...this.customColumns, col] });
+    return id;
+  }
+
+  updateCustomColumn(id: string, patch: Partial<Omit<CustomColumn, 'id' | 'createdAt'>>) {
+    this.updateSettings({
+      customColumns: this.customColumns.map((c) => {
+        if (c.id !== id) return c;
+        const next = { ...c, ...patch, name: (patch.name ?? c.name).trim() || c.name };
+        if (patch.options) next.options = cleanOptions(patch.options);
+        if (next.type !== 'select') next.options = [];
+        return next;
+      }),
+    });
+  }
+
+  /** Removes the column definition. Values stay on the proposals, so restoring brings them back. */
+  removeCustomColumn(id: string): { column: CustomColumn; index: number } | null {
+    const index = this.customColumns.findIndex((c) => c.id === id);
+    if (index < 0) return null;
+    const column = this.customColumns[index];
+    this.updateSettings({ customColumns: this.customColumns.filter((c) => c.id !== id) });
+    return { column, index };
+  }
+
+  restoreCustomColumn(column: CustomColumn, index: number) {
+    if (this.customColumns.some((c) => c.id === column.id)) return;
+    const list = [...this.customColumns];
+    list.splice(Math.min(index, list.length), 0, column);
+    this.updateSettings({ customColumns: list });
+  }
+
+  moveCustomColumn(id: string, dir: -1 | 1) {
+    const list = [...this.customColumns];
+    const i = list.findIndex((c) => c.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    this.updateSettings({ customColumns: list });
+  }
+
+  setCustomValue(proposalId: string, columnId: string, value: CustomValue) {
+    const p = this.get(proposalId);
+    const col = this.customColumns.find((c) => c.id === columnId);
+    if (!p || !col) return;
+    const v = value === '' ? null : value;
+    if ((p.custom?.[columnId] ?? null) === v) return;
+    const custom = { ...(p.custom ?? {}) };
+    if (v == null) delete custom[columnId];
+    else custom[columnId] = v;
+    this.updateProposal(proposalId, { custom }, { undo: `Edit ${col.name} on ${p.bpNumber}` });
+  }
+
   /** Activate a new scoring configuration version. Invalid configurations are refused. */
   activateScoring(draft: ComplexityConfig, note: string): { ok: boolean; issues: string[]; version?: number } {
     const issues = validateScoringConfig(draft).map((i) => i.message);
@@ -846,7 +944,7 @@ class Store {
 
   replaceAll(data: AppData) {
     this.undoStack = [];
-    const full: AppData = { ...data, tasks: data.tasks ?? [], proposals: data.proposals.map(normalizeProposal), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
+    const full: AppData = { ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
     if (this.repo?.replace) {
       this.state = { ...this.state, data: full, canUndo: false };
       this.emit();

@@ -6,7 +6,7 @@ import { useLookups } from '../state/hooks';
 import { store, uid, useData } from '../state/store';
 import { toast } from '../state/ui';
 import { IconDownload, IconUpload } from './icons';
-import { Button, Checkbox, Modal, cx } from './primitives';
+import { Button, Checkbox, Modal, Select, cx } from './primitives';
 
 const TEMPLATE_HEADERS: Record<CategoryId, string[]> = {
   spares: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Notes'],
@@ -186,14 +186,17 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
                   <tr key={i}>
                     <td className="strong">{h || <span className="muted">(blank)</span>}</td>
                     <td>
-                      <select className={cx('input input-sm', mapping[i] === 'ignore' && 'is-muted')} value={mapping[i]} onChange={(e) => setMapping((m) => m.map((x, j) => (j === i ? (e.target.value as ImportField) : x)))}>
-                        <option value="ignore">Ignore</option>
-                        {IMPORT_FIELDS.map((f) => (
-                          <option key={f.key} value={f.key} disabled={mapping.includes(f.key) && mapping[i] !== f.key}>
-                            {f.label}
-                          </option>
-                        ))}
-                      </select>
+                      <Select
+                        size="sm"
+                        label={`Map column ${h || i + 1}`}
+                        className={cx(mapping[i] === 'ignore' && 'is-muted')}
+                        value={mapping[i]}
+                        onChange={(v) => setMapping((m) => m.map((x, j) => (j === i ? v : x)))}
+                        options={[
+                          { value: 'ignore' as ImportField, label: 'Ignore' },
+                          ...IMPORT_FIELDS.map((f) => ({ value: f.key, label: f.label, disabled: mapping.includes(f.key) && mapping[i] !== f.key, hint: mapping.includes(f.key) && mapping[i] !== f.key ? 'Used' : undefined })),
+                        ]}
+                      />
                     </td>
                     <td className="muted sample">
                       {body

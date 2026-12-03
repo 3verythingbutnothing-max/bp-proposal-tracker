@@ -113,18 +113,30 @@ export function Portal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
 
+/** Open layers (popover, modal, drawer), newest last. Escape closes only the topmost. */
+const escapeStack: { current: () => void }[] = [];
+let escapeBound = false;
+
 function useEscape(onEscape: () => void, active = true) {
+  const ref = useRef(onEscape);
+  ref.current = onEscape;
   useEffect(() => {
     if (!active) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    const entry = { get current() { return ref.current; } };
+    escapeStack.push(entry);
+    if (!escapeBound) {
+      escapeBound = true;
+      window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !escapeStack.length) return;
         e.stopPropagation();
-        onEscape();
-      }
+        escapeStack[escapeStack.length - 1].current();
+      });
+    }
+    return () => {
+      const i = escapeStack.indexOf(entry);
+      if (i >= 0) escapeStack.splice(i, 1);
     };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [onEscape, active]);
+  }, [active]);
 }
 
 /** Keeps focus inside a dialog and restores it on close. */
@@ -233,7 +245,7 @@ export function Popover({
   width?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   useEscape(onClose, open);
   useLayoutEffect(() => {
     if (!open || !anchor) return;
@@ -241,12 +253,18 @@ export function Popover({
       const r = anchor.getBoundingClientRect();
       const el = ref.current;
       const w = el?.offsetWidth ?? width ?? 260;
-      const h = el?.offsetHeight ?? 200;
+      const h = el?.scrollHeight ?? 200;
       let left = align === 'end' ? r.right - w : r.left;
       left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-      let top = r.bottom + 6;
-      if (top + h > window.innerHeight - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
-      setPos({ top, left });
+      // Below if it fits, else above if it fits, else whichever side has more room (scrolls inside).
+      const below = window.innerHeight - r.bottom - 14;
+      const above = r.top - 14;
+      const cap = Math.min(520, window.innerHeight - 24);
+      const want = Math.min(h, cap);
+      const useAbove = want > below && (want <= above || above > below);
+      const maxHeight = Math.min(cap, useAbove ? above : below);
+      const top = useAbove ? r.top - 6 - Math.min(want, maxHeight) : r.bottom + 6;
+      setPos({ top, left, maxHeight });
     };
     place();
     const raf = requestAnimationFrame(place);
@@ -271,7 +289,7 @@ export function Popover({
   if (!open) return null;
   return (
     <Portal>
-      <div ref={ref} className="popover" style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }} role="dialog">
+      <div ref={ref} className="popover" style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width, maxHeight: pos?.maxHeight }} role="dialog">
         {children}
       </div>
     </Portal>
@@ -296,6 +314,7 @@ export interface Option<T extends string = string> {
   label: string;
   color?: string;
   hint?: string;
+  disabled?: boolean;
 }
 
 /** Filter dropdown with search and multi-select; empty selection = all. */
@@ -407,6 +426,123 @@ export function SingleSelect<T extends string>({
                   pop.close();
                 }}
               >
+                <span className="radio-dot" aria-hidden="true" />
+                {o.color && <span className="opt-swatch" style={{ background: o.color }} />}
+                <span className="opt-label">{o.label}</span>
+                {o.hint && <span className="opt-hint">{o.hint}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+/**
+ * Form dropdown: looks like an input, opens the same option list as the board filters.
+ * Replaces native <select> so every dropdown shares one look.
+ */
+export function Select<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  size = 'md',
+  variant = 'field',
+  className,
+  minWidth = 224,
+  autoOpen,
+  onClose,
+  leading,
+  placeholder,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: Option<T>[];
+  /** Accessible name. */
+  label: string;
+  size?: 'sm' | 'md';
+  /** "field" looks like an input; "cell" is borderless for table cells. */
+  variant?: 'field' | 'cell';
+  className?: string;
+  minWidth?: number;
+  /** Open immediately on mount (inline table editing). */
+  autoOpen?: boolean;
+  /** Called whenever the list closes, picked or not. */
+  onClose?: () => void;
+  leading?: ReactNode;
+  /** Shown (muted) when the value is empty or not in the list. */
+  placeholder?: string;
+}) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  const close = useCallback(() => {
+    setOpen(false);
+    onClose?.();
+  }, [onClose]);
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
+  // Focus the selected option when the list opens so arrow keys work at once.
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      const el = list.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]:not(:disabled)') ?? list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
+  const pick = (v: T) => {
+    if (v !== value) onChange(v);
+    setOpen(false);
+    onClose?.();
+    btn.current?.focus({ preventScroll: true });
+  };
+  const onListKey = (e: React.KeyboardEvent) => {
+    const items = [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      items[(n + items.length) % items.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(items.length - 1);
+    else if (e.key === 'Tab') close();
+  };
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className={cx('select-btn', variant === 'field' ? 'input' : 'select-cell', size === 'sm' && 'input-sm', open && 'is-open', className)}
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(e) => {
+          if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+      >
+        {leading}
+        {current?.color && <span className="opt-swatch" style={{ background: current.color }} />}
+        {placeholder != null && (!current || current.value === '') ? <span className="select-value is-placeholder">{placeholder}</span> : <span className="select-value">{current?.label ?? ''}</span>}
+        <IconChevronDown size={16} />
+      </button>
+      <Popover anchor={open ? btn.current : null} open={open} onClose={close} width={Math.max(minWidth, btn.current?.offsetWidth ?? 0)}>
+        <div ref={list} className="option-list select-list" role="listbox" aria-label={label} onKeyDown={onListKey}>
+          {options.map((o) => {
+            const on = o.value === value;
+            return (
+              <button type="button" key={o.value} role="option" aria-selected={on} disabled={o.disabled} className={cx('option option-single', on && 'is-on')} onClick={() => pick(o.value)}>
                 <span className="radio-dot" aria-hidden="true" />
                 {o.color && <span className="opt-swatch" style={{ background: o.color }} />}
                 <span className="opt-label">{o.label}</span>

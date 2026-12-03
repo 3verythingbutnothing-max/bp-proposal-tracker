@@ -82,6 +82,7 @@ export type ActivityType =
   | 'collaborators'
   | 'checklist'
   | 'partNumber'
+  | 'custom'
   | 'edited';
 
 export interface Activity {
@@ -184,11 +185,28 @@ export interface Proposal {
   /** Earlier completed rounds (the original, then any refreshes before the current one). */
   rounds: ProposalRound[];
   checklist: ChecklistItem[];
+  /** Values for team-defined custom columns, keyed by CustomColumn.id. */
+  custom?: Record<string, CustomValue>;
   notes: Note[];
   activity: Activity[];
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
   source: 'seed' | 'user' | 'import';
+}
+
+export type CustomColumnType = 'text' | 'number' | 'date' | 'select' | 'checkbox';
+export type CustomValue = string | number | boolean | null;
+
+/** A team-defined column on the Proposal Tracker. */
+export interface CustomColumn {
+  id: string;
+  name: string;
+  type: CustomColumnType;
+  /** Choices for a "select" column. */
+  options: string[];
+  /** Categories the column appears on; empty means every category. */
+  categories: CategoryId[];
+  createdAt: ISODateTime;
 }
 
 /**
@@ -276,6 +294,8 @@ export interface Settings {
   /** Simulated user for note attribution. Not an authenticated identity. */
   simulatedUser: string;
   density: 'comfortable' | 'compact';
+  /** Team-defined Proposal Tracker columns (shared with everyone in live mode). */
+  customColumns: CustomColumn[];
 }
 
 export type RefreshMode = 'all' | 'original' | 'refresh';

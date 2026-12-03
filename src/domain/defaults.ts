@@ -191,6 +191,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fiscalYearStartMonth: 1,
   simulatedUser: 'Demo User',
   density: 'comfortable',
+  customColumns: [],
 };
 
 export const EXCEPTION_REASONS = [

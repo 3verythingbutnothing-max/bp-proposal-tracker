@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffDays, fmtDate, fmtDateTime, isValidISO, relativeDays } from '../domain/dates';
 import { CORRECTION_REASONS, EXCEPTION_REASONS, TAG_SWATCH } from './uiConstants';
 import { computeComplexity } from '../domain/scoring';
-import type { Activity, CategoryId, ComplexityInputs, Note, Proposal } from '../domain/types';
+import type { Activity, ComplexityInputs, Note, Proposal } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useRows } from '../state/store';
 import { closeProposal, openProposal, setUI, toast } from '../state/ui';
@@ -19,8 +19,9 @@ import {
   IconTrash,
   IconX,
 } from './icons';
-import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, TierBadge, cx, usePopover } from './primitives';
+import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, Select, TierBadge, cx, usePopover } from './primitives';
 import { TagPicker } from './TagPicker';
+import { CustomFieldInput, columnsFor } from './CustomColumns';
 import { SlideIndicator, useSlideIndicator } from './slide';
 import { ChecklistEditor, CollaboratorPicker } from './WorkItemParts';
 
@@ -219,27 +220,12 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
           <TextCommit value={p.partNumber} mono label="Part number" placeholder="Add part number" onCommit={(v) => up({ partNumber: v })} />
         </Field>
         <Field label="Proposal category">
-          <select className="input" value={p.category} onChange={(e) => up({ category: e.target.value as CategoryId })}>
-            {L.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <Select label="Proposal category" value={p.category} onChange={(v) => up({ category: v })} options={L.categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))} />
         </Field>
         <Field label="Assigned to">
           <div className="select-with-avatar">
             <Avatar employee={L.empById.get(p.assigneeId)} size={24} />
-            <select className="input" value={p.assigneeId} onChange={(e) => up({ assigneeId: e.target.value })}>
-              {L.employees
-                .filter((e) => e.active || e.id === p.assigneeId)
-                .map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.displayName}
-                    {!e.active ? ' (archived)' : ''}
-                  </option>
-                ))}
-            </select>
+            <Select label="Assigned to" value={p.assigneeId} onChange={(v) => up({ assigneeId: v })} options={L.employees.filter((e) => e.active || e.id === p.assigneeId).map((e) => ({ value: e.id, label: e.displayName, hint: e.active ? undefined : 'Archived' }))} />
           </div>
         </Field>
         <Field label="Kickoff date">
@@ -266,6 +252,7 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
       <Field label="Tags">
         <TagPicker tags={L.tags} value={p.tagIds} onChange={(tagIds) => up({ tagIds })} onCreate={(name) => store.addTag(name, TAG_SWATCH)} />
       </Field>
+      <CustomFields p={p} />
       <section className="drawer-section">
         <h3>Checklist</h3>
         <StoreChecklist id={p.id} items={p.checklist} />
@@ -310,6 +297,28 @@ export function StoreChecklist({ id, items }: { id: string; items: Proposal['che
 }
 
 /** Every round of this proposal: the original, then each refresh, newest last. */
+/** Team-defined tracker columns that apply to this proposal's category. */
+function CustomFields({ p }: { p: Proposal }) {
+  const all = useData((d) => d.settings.customColumns);
+  const cols = columnsFor(all, p.category);
+  if (!cols.length) return null;
+  return (
+    <section className="drawer-section">
+      <div className="section-row">
+        <h3>Custom fields</h3>
+        <a className="link-btn" href="#/config?section=columns">Manage columns</a>
+      </div>
+      <div className="form-grid">
+        {cols.map((c) => (
+          <Field key={c.id} label={c.name}>
+            <CustomFieldInput col={c} p={p} />
+          </Field>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function RefreshHistory({ p }: { p: Proposal }) {
   const L = useLookups();
   const rounds = p.rounds ?? [];
@@ -493,16 +502,12 @@ function PerformanceTab({ p }: { p: Proposal }) {
         {p.firstPass.status === 'corrections' && (
           <div className="form-grid">
             <Field label="Correction reason">
-              <select
-                className="input"
+              <Select
+                label="Correction reason"
                 value={corrIsOther ? OTHER : p.firstPass.reason ?? ''}
-                onChange={(e) => store.setFirstPass(p.id, { ...p.firstPass, reason: e.target.value === OTHER ? 'Other:' : e.target.value })}
-              >
-                {CORRECTION_REASONS.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-                <option value={OTHER}>Other…</option>
-              </select>
+                onChange={(v) => store.setFirstPass(p.id, { ...p.firstPass, reason: v === OTHER ? 'Other:' : v })}
+                options={[...CORRECTION_REASONS.map((r) => ({ value: r, label: r })), { value: OTHER, label: 'Other…' }]}
+              />
             </Field>
             {corrIsOther && (
               <Field label="Describe the correction" required span={2}>
@@ -544,12 +549,7 @@ function PerformanceTab({ p }: { p: Proposal }) {
             </p>
             <div className="form-grid">
               <Field label="Reason">
-                <select className="input" value={excReason} onChange={(e) => setExcReason(e.target.value)}>
-                  {EXCEPTION_REASONS.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                  <option value={OTHER}>Other…</option>
-                </select>
+                <Select label="Exception reason" value={excReason} onChange={setExcReason} options={[...EXCEPTION_REASONS.map((r) => ({ value: r, label: r })), { value: OTHER, label: 'Other…' }]} />
               </Field>
               {excIsOther && (
                 <Field label="Describe the reason" required span={2}>

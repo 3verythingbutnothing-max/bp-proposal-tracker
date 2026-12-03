@@ -3,21 +3,28 @@ import type { Row } from '../domain/analytics';
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDate, isValidISO, todayISO } from '../domain/dates';
 import { computeComplexity, effectiveScore, scoreFromCount } from '../domain/scoring';
-import type { CategoryId, Criterion, CriterionId, Proposal, RefreshMode, Score, TierCode } from '../domain/types';
+import type { CategoryId, Criterion, CriterionId, CustomColumn, CustomColumnType, CustomValue, Proposal, RefreshMode, Score, TierCode } from '../domain/types';
 import { useLookups, type Lookups } from '../state/hooks';
 import { store, useData, useCurrentRows } from '../state/store';
 import { openProposal, setUI, toast, useUI } from '../state/ui';
 import { undoable } from '../ui/actions';
 import { ComplexityResultBar } from '../ui/ComplexityScorer';
-import { IconCheck, IconColumns, IconDownload, IconExternal, IconPlus, IconRefresh, IconSearch, IconUpload, IconX } from '../ui/icons';
+import { CustomColumnModal, columnsFor, formatCustom, removeColumn, typeLabel } from '../ui/CustomColumns';
+import { IconCheck, IconColumns, IconDownload, IconEdit, IconExternal, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload, IconX } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
 import { SlideIndicator, useSlideIndicator } from '../ui/slide';
-import { Avatar, Button, Checkbox, MultiSelect, Popover, Segmented, TagChip, TierBadge, cx, usePopover } from '../ui/primitives';
+import { Avatar, Button, Checkbox, IconButton, MultiSelect, Popover, Segmented, Select, TagChip, TierBadge, cx, usePopover } from '../ui/primitives';
 
-type ColKey =
+type BuiltinKey =
   | 'bpNumber' | 'assignee' | 'kickoff' | 'planningStart' | 'due' | 'completed' | 'part'
   | CriterionId | 'rangeBoms' | 'weighted' | 'tier' | 'notes'
   | 'tags' | 'refresh' | 'status' | 'otdRaw' | 'otdAdj' | 'exception' | 'firstPass' | 'leadTime' | 'original';
+/** Team-defined columns use "cc:<column id>". */
+type CustomKey = `cc:${string}`;
+type ColKey = BuiltinKey | CustomKey;
+
+const customKey = (id: string): CustomKey => `cc:${id}`;
+const isCustomKey = (k: ColKey): k is CustomKey => k.startsWith('cc:');
 
 interface ColDef {
   key: ColKey;
@@ -27,15 +34,39 @@ interface ColDef {
   sort?: (r: Row) => string | number | null;
 }
 
-const BASE_ORDER: Record<CategoryId, ColKey[]> = {
+const BASE_ORDER: Record<CategoryId, BuiltinKey[]> = {
   spares: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
   repairs: ['bpNumber', 'assignee', 'kickoff', 'planningStart', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'weighted', 'tier', 'notes'],
   production: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
   nuclear: ['bpNumber', 'assignee', 'kickoff', 'due', 'completed', 'part', 'lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng', 'rangeBoms', 'weighted', 'tier', 'notes'],
 };
-const OPTIONAL: ColKey[] = ['tags', 'refresh', 'status', 'otdRaw', 'otdAdj', 'exception', 'firstPass', 'leadTime', 'original'];
+const OPTIONAL: BuiltinKey[] = ['tags', 'refresh', 'status', 'otdRaw', 'otdAdj', 'exception', 'firstPass', 'leadTime', 'original'];
 
-function colDefs(L: Lookups): Record<ColKey, ColDef> {
+const CUSTOM_WIDTH: Record<CustomColumnType, number> = { text: 190, number: 124, date: 136, select: 170, checkbox: 116 };
+
+function colDefs(L: Lookups, custom: CustomColumn[]): Record<ColKey, ColDef> {
+  const defs = builtinDefs(L) as Record<ColKey, ColDef>;
+  for (const c of custom) {
+    const key = customKey(c.id);
+    defs[key] = {
+      key,
+      label: c.name,
+      width: CUSTOM_WIDTH[c.type],
+      align: c.type === 'number' ? 'right' : c.type === 'checkbox' ? 'center' : undefined,
+      sort: (r) => {
+        const v = r.p.custom?.[c.id];
+        if (v == null || v === '') return null;
+        if (c.type === 'checkbox') return v ? 1 : 0;
+        if (c.type === 'number') return Number(v);
+        if (c.type === 'select') return c.options.indexOf(String(v)) + 1 || 9999;
+        return String(v).toLowerCase();
+      },
+    };
+  }
+  return defs;
+}
+
+function builtinDefs(L: Lookups): Record<BuiltinKey, ColDef> {
   const crit = (id: CriterionId, label: string): ColDef => ({
     key: id,
     label,
@@ -148,8 +179,11 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
   const L = useLookups();
   const rows = useCurrentRows();
   const density = useData((d) => d.settings.density);
-  const defs = useMemo(() => colDefs(L), [L]);
+  const allCustom = useData((d) => d.settings.customColumns);
+  const custom = useMemo(() => columnsFor(allCustom, category), [allCustom, category]);
+  const defs = useMemo(() => colDefs(L, custom), [L, custom]);
   const cat = L.catById.get(category)!;
+  const [colModal, setColModal] = useState<{ column: CustomColumn | null } | null>(null);
   const [prefs, setPrefs] = useState<TablePrefs>(() => loadPrefs(category));
   useEffect(() => localStorage.setItem(LS_KEY + category, JSON.stringify(prefs)), [prefs, category]);
   const [status, setStatus] = useState<'all' | 'active' | 'completed'>('all');
@@ -162,8 +196,19 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
   const [editing, setEditing] = useState<string | null>(null);
   const colsPop = usePopover();
 
-  const order = [...BASE_ORDER[category].filter((k) => !(k === 'rangeBoms' && !cat.rangeBomsApply)), ...(cat.rangeBomsApply && !BASE_ORDER[category].includes('rangeBoms') ? (['rangeBoms'] as ColKey[]) : []), ...OPTIONAL];
-  const visible = order.filter((k) => k === 'bpNumber' || (OPTIONAL.includes(k) ? prefs.shown.includes(k) : !prefs.hidden.includes(k)));
+  const builtin: BuiltinKey[] = [...BASE_ORDER[category].filter((k) => !(k === 'rangeBoms' && !cat.rangeBomsApply)), ...(cat.rangeBomsApply && !BASE_ORDER[category].includes('rangeBoms') ? (['rangeBoms'] as BuiltinKey[]) : []), ...OPTIONAL];
+  const customKeys = custom.map((c) => customKey(c.id));
+  // Custom columns sit after the standard ones, before the optional extras.
+  const order: ColKey[] = [...builtin.filter((k) => !OPTIONAL.includes(k)), ...customKeys, ...OPTIONAL];
+  const isOn = (k: ColKey) => k === 'bpNumber' || (OPTIONAL.includes(k as BuiltinKey) ? prefs.shown.includes(k) : !prefs.hidden.includes(k));
+  const visible = order.filter(isOn);
+  const toggleCol = (k: ColKey) =>
+    setPrefs((p) => {
+      const on = isOn(k);
+      return OPTIONAL.includes(k as BuiltinKey)
+        ? { ...p, shown: on ? p.shown.filter((x) => x !== k) : [...p.shown, k] }
+        : { ...p, hidden: on ? [...p.hidden, k] : p.hidden.filter((x) => x !== k) };
+    });
   const width = (k: ColKey) => prefs.widths[k] ?? defs[k].width;
 
   const list = useMemo(() => {
@@ -176,7 +221,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
     if (refresh === 'refresh') out = out.filter((r) => r.p.isRefresh);
     if (s) out = out.filter((r) => r.p.bpNumber.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)));
     if (sort) {
-      const f = defs[sort.key].sort;
+      const f = defs[sort.key]?.sort;
       if (f)
         out = [...out].sort((a, b) => {
           const va = f(a);
@@ -202,7 +247,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
   const exportCSV = (only?: Set<string>) => {
     const data = only ? list.filter((r) => only.has(r.p.id)) : list;
     const keys = visible;
-    const out = [keys.map((k) => defs[k].label), ...data.map((r) => keys.map((k) => csvValue(k, r, L)))];
+    const out = [keys.map((k) => defs[k].label), ...data.map((r) => keys.map((k) => csvValue(k, r, L, custom)))];
     downloadText(`bp-tracker-${cat.name.toLowerCase().replace(/\s+/g, '-')}-${todayISO()}.csv`, toCSV(out));
     toast(`Exported ${data.length} row${data.length === 1 ? '' : 's'}`);
   };
@@ -261,25 +306,44 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
             <span className="field-label">Row density</span>
             <Segmented size="sm" label="Row density" value={density} onChange={(v) => store.updateSettings({ density: v })} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
           </div>
+          <div className="cols-section-label">
+            <span>Custom columns</span>
+            <span className="opt-hint">Shared</span>
+          </div>
           <div className="option-list cols-list">
-            {order
+            {custom.map((c) => {
+              const k = customKey(c.id);
+              const on = isOn(k);
+              return (
+                <div key={c.id} className="cols-row">
+                  <button type="button" className={cx('option', on && 'is-on')} aria-pressed={on} onClick={() => toggleCol(k)}>
+                    <span className="check-box">{on && <IconCheck size={13} />}</span>
+                    <span className="opt-label">{c.name}</span>
+                    <span className="opt-type">{typeLabel(c.type)}</span>
+                  </button>
+                  <IconButton className="icon-btn-sm" label={`Edit ${c.name}`} onClick={() => { colsPop.close(); setColModal({ column: c }); }}>
+                    <IconEdit size={15} />
+                  </IconButton>
+                  <IconButton className="icon-btn-sm" label={`Remove ${c.name}`} onClick={() => removeColumn(c)}>
+                    <IconTrash size={15} />
+                  </IconButton>
+                </div>
+              );
+            })}
+            {!custom.length && <div className="cols-empty">No custom columns on {cat.name} yet.</div>}
+          </div>
+          <Button size="sm" className="cols-add" icon={<IconPlus size={15} />} onClick={() => { colsPop.close(); setColModal({ column: null }); }}>
+            Add column
+          </Button>
+          <div className="cols-section-label">Standard columns</div>
+          <div className="option-list cols-list">
+            {builtin
               .filter((k) => k !== 'bpNumber')
               .map((k) => {
                 const optional = OPTIONAL.includes(k);
-                const on = optional ? prefs.shown.includes(k) : !prefs.hidden.includes(k);
+                const on = isOn(k);
                 return (
-                  <button
-                    key={k}
-                    type="button"
-                    className={cx('option', on && 'is-on')}
-                    onClick={() =>
-                      setPrefs((p) =>
-                        optional
-                          ? { ...p, shown: on ? p.shown.filter((x) => x !== k) : [...p.shown, k] }
-                          : { ...p, hidden: on ? [...p.hidden, k] : p.hidden.filter((x) => x !== k) },
-                      )
-                    }
-                  >
+                  <button key={k} type="button" className={cx('option', on && 'is-on')} aria-pressed={on} onClick={() => toggleCol(k)}>
                     <span className="check-box">{on && <IconCheck size={13} />}</span>
                     <span className="opt-label">{defs[k].label}</span>
                     {optional && <span className="opt-hint">Extra</span>}
@@ -287,13 +351,18 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
                 );
               })}
           </div>
-          <div className="pop-foot">
+          <div className="pop-foot pop-foot-split">
             <button type="button" className="link-btn" onClick={() => setPrefs({ hidden: [], shown: [], widths: {} })}>
               Reset columns & widths
             </button>
+            <a className="link-btn" href="#/config?section=columns" onClick={colsPop.close}>
+              Manage
+            </a>
           </div>
         </Popover>
       </div>
+
+      <CustomColumnModal open={!!colModal} column={colModal?.column} defaultCategory={category} onClose={() => setColModal(null)} />
 
       {someSel && <BulkBar ids={[...selected]} onClear={() => setSelected(new Set())} onExport={() => exportCSV(selected)} />}
 
@@ -348,7 +417,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
                   />
                 </td>
                 {visible.map((k) => (
-                  <Cell key={k} col={k} row={r} L={L} align={defs[k].align} editing={editing === `${r.p.id}:${k}`} setEditing={(on) => setEditing(on ? `${r.p.id}:${k}` : null)} />
+                  <Cell key={k} col={k} row={r} L={L} custom={custom} align={defs[k].align} editing={editing === `${r.p.id}:${k}`} setEditing={(on) => setEditing(on ? `${r.p.id}:${k}` : null)} />
                 ))}
               </tr>
             ))}
@@ -429,8 +498,13 @@ function BulkBar({ ids, onClear, onExport }: { ids: string[]; onClear: () => voi
 
 /* ───────────── Cells ───────────── */
 
-function csvValue(k: ColKey, r: Row, L: Lookups): string | number | null {
+function csvValue(k: ColKey, r: Row, L: Lookups, custom: CustomColumn[]): string | number | null {
   const p = r.p;
+  if (isCustomKey(k)) {
+    const c = custom.find((x) => customKey(x.id) === k);
+    const v = c ? p.custom?.[c.id] : null;
+    return c ? (c.type === 'number' && typeof v === 'number' ? v : c.type === 'date' ? (v as string | null) ?? '' : formatCustom(c, v)) : '';
+  }
   switch (k) {
     case 'bpNumber': return p.bpNumber;
     case 'assignee': return L.empById.get(p.assigneeId)?.displayName ?? '';
@@ -457,12 +531,13 @@ function csvValue(k: ColKey, r: Row, L: Lookups): string | number | null {
   }
 }
 
-function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: Row; L: Lookups; align?: string; editing: boolean; setEditing: (on: boolean) => void }) {
+function Cell({ col, row, L, custom, align, editing, setEditing }: { col: ColKey; row: Row; L: Lookups; custom: CustomColumn[]; align?: string; editing: boolean; setEditing: (on: boolean) => void }) {
   const p = row.p;
   const up = (patch: Partial<Proposal>) => store.updateProposal(p.id, patch);
   const ref = useRef<HTMLTableCellElement>(null);
+  const cc = isCustomKey(col) ? custom.find((x) => customKey(x.id) === col) : undefined;
   const editable: ColKey[] = ['assignee', 'kickoff', 'planningStart', 'due', 'completed', 'part', 'rangeBoms'];
-  const isEditable = editable.includes(col) && !(col === 'completed' && p.status !== 'completed');
+  const isEditable = cc ? cc.type === 'text' || cc.type === 'number' || cc.type === 'date' : editable.includes(col) && !(col === 'completed' && p.status !== 'completed');
   const td = (content: ReactNode, extra?: string) => (
     <td
       ref={ref}
@@ -484,6 +559,61 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
     setTimeout(() => ref.current?.focus(), 0);
   };
 
+  if (isCustomKey(col)) {
+    if (!cc) return <td />;
+    const v = p.custom?.[cc.id] ?? null;
+    const set = (nv: CustomValue) => store.setCustomValue(p.id, cc.id, nv);
+    const keys = (ev: React.KeyboardEvent<HTMLInputElement>) => {
+      if (ev.key === 'Enter') ev.currentTarget.blur();
+      if (ev.key === 'Escape') done();
+    };
+    switch (cc.type) {
+      case 'checkbox':
+        return (
+          <td className="custom-check-cell">
+            <Checkbox checked={v === true} onChange={(c) => set(c)} label={`${cc.name} for ${p.bpNumber}`} />
+          </td>
+        );
+      case 'select':
+        return (
+          <td>
+            <Select
+              variant="cell"
+              label={`${cc.name} for ${p.bpNumber}`}
+              value={v == null ? '' : String(v)}
+              placeholder="—"
+              onChange={(nv) => set(nv || null)}
+              options={[{ value: '', label: 'Not set' }, ...cc.options.map((o) => ({ value: o, label: o })), ...(v != null && !cc.options.includes(String(v)) ? [{ value: String(v), label: String(v), hint: 'Old choice' }] : [])]}
+            />
+          </td>
+        );
+      case 'date':
+        return td(
+          editing ? (
+            <input type="date" className="cell-input" autoFocus defaultValue={v == null ? '' : String(v)} onBlur={(ev) => { const nv = ev.target.value; set(isValidISO(nv) ? nv : null); done(); }} onKeyDown={keys} />
+          ) : (
+            <span>{v ? fmtDate(String(v), true) : <span className="blank">—</span>}</span>
+          ),
+        );
+      case 'number':
+        return td(
+          editing ? (
+            <input type="number" className="cell-input al-right" autoFocus defaultValue={v == null ? '' : String(v)} onBlur={(ev) => { const raw = ev.target.value.trim(); const n = raw === '' ? null : Number(raw); set(n == null || !Number.isFinite(n) ? null : n); done(); }} onKeyDown={keys} />
+          ) : (
+            <span>{v == null ? <span className="blank">—</span> : Number(v).toLocaleString()}</span>
+          ),
+        );
+      default:
+        return td(
+          editing ? (
+            <input className="cell-input" autoFocus defaultValue={v == null ? '' : String(v)} onBlur={(ev) => { set(ev.target.value.trim() || null); done(); }} onKeyDown={keys} />
+          ) : (
+            <span title={v == null ? undefined : String(v)}>{v == null ? <span className="blank">—</span> : String(v)}</span>
+          ),
+        );
+    }
+  }
+
   switch (col) {
     case 'bpNumber':
       return (
@@ -499,11 +629,7 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
       const e = L.empById.get(p.assigneeId);
       return td(
         editing ? (
-          <select className="cell-input" autoFocus value={p.assigneeId} onChange={(ev) => { up({ assigneeId: ev.target.value }); done(); }} onBlur={done} onKeyDown={(ev) => ev.key === 'Escape' && done()}>
-            {L.employees.filter((x) => x.active || x.id === p.assigneeId).map((x) => (
-              <option key={x.id} value={x.id}>{x.displayName}</option>
-            ))}
-          </select>
+          <Select variant="cell" autoOpen label="Assigned to" value={p.assigneeId} onChange={(v) => up({ assigneeId: v })} onClose={done} options={L.employees.filter((x) => x.active || x.id === p.assigneeId).map((x) => ({ value: x.id, label: x.displayName, color: x.color }))} />
         ) : (
           <span className="emp-name"><Avatar employee={e} size={22} />{e?.displayName ?? '—'}</span>
         ),
@@ -590,10 +716,7 @@ function Cell({ col, row, L, align, editing, setEditing }: { col: ColKey; row: R
     case 'firstPass':
       return (
         <td>
-          <select className="cell-select" value={p.firstPass.status} onChange={(e) => store.setFirstPass(p.id, e.target.value === 'accurate' ? { status: 'accurate' } : { status: 'corrections' })} aria-label="First-pass accuracy">
-            <option value="accurate">Accurate</option>
-            <option value="corrections">Corrections</option>
-          </select>
+          <Select variant="cell" label="First-pass accuracy" value={p.firstPass.status} onChange={(v) => store.setFirstPass(p.id, v === 'accurate' ? { status: 'accurate' } : { status: 'corrections' })} options={[{ value: 'accurate', label: 'Accurate' }, { value: 'corrections', label: 'Corrections' }]} />
         </td>
       );
     case 'leadTime':

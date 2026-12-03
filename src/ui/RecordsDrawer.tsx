@@ -4,7 +4,7 @@ import { useLookups } from '../state/hooks';
 import { useRows } from '../state/store';
 import { openProposal, type RecordsView } from '../state/ui';
 import { IconRefresh, IconX } from './icons';
-import { CategoryChip, Drawer, EmployeeName, IconButton, TierBadge, cx } from './primitives';
+import { CategoryChip, Drawer, EmployeeName, IconButton, Select, TierBadge, cx } from './primitives';
 
 /** Drill-down list behind any chart segment, KPI or table cell, so analytics reconcile to records. */
 export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onClose: () => void }) {
@@ -33,10 +33,7 @@ export function RecordsDrawer({ view, onClose }: { view: RecordsView | null; onC
                 </div>
               </div>
               <div className="drawer-actions">
-                <select className="input input-sm" value={sort} onChange={(e) => setSort(e.target.value as 'date' | 'bpNumber')} aria-label="Sort records">
-                  <option value="date">Newest first</option>
-                  <option value="bpNumber">B&P number</option>
-                </select>
+                <Select size="sm" label="Sort records" value={sort} onChange={setSort} options={[{ value: 'date', label: 'Newest first' }, { value: 'bpNumber', label: 'B&P number' }]} />
                 <IconButton label="Close (Esc)" onClick={onClose}>
                   <IconX />
                 </IconButton>

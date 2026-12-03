@@ -6,7 +6,7 @@ import { store, useData } from '../state/store';
 import { closeProposal } from '../state/ui';
 import { toggleComplete, undoable } from './actions';
 import { IconCheck, IconTrash, IconX } from './icons';
-import { Button, Drawer, Field, IconButton, cx } from './primitives';
+import { Button, Drawer, Field, IconButton, Select, cx } from './primitives';
 import { ActivityTab, DateInput, NotesTab, StoreChecklist } from './ProposalDrawer';
 import { TagPicker } from './TagPicker';
 import { TAG_SWATCH } from './uiConstants';
@@ -65,11 +65,7 @@ function TaskBody({ t }: { t: ActionTask }) {
         </Field>
         <div className="form-grid">
           <Field label="Assigned to">
-            <select className="input" value={t.assigneeId} onChange={(e) => up({ assigneeId: e.target.value })}>
-              {L.employees.filter((e) => e.active || e.id === t.assigneeId).map((e) => (
-                <option key={e.id} value={e.id}>{e.displayName}</option>
-              ))}
-            </select>
+            <Select label="Assigned to" value={t.assigneeId} onChange={(v) => up({ assigneeId: v })} options={L.employees.filter((e) => e.active || e.id === t.assigneeId).map((e) => ({ value: e.id, label: e.displayName, color: e.color }))} />
           </Field>
           <Field label="Start date">
             <DateInput value={t.startDate} label="Start date" onChange={(v) => up({ startDate: v })} />

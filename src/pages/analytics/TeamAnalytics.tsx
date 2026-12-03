@@ -6,7 +6,7 @@ import { useLookups } from '../../state/hooks';
 import { store, useData, useRows } from '../../state/store';
 import { openRecords } from '../../state/ui';
 import { BarChart, Donut, LineChart, Legend } from '../../ui/charts';
-import { Avatar, Segmented } from '../../ui/primitives';
+import { Avatar, Segmented, Select } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, MiniDonut, NoData, OnTimeDonut, Panel, SectionTitle, Swatch } from './shared';
 
@@ -530,13 +530,7 @@ export function Trends({ scope, employeeId }: { scope: AnalyticsScope; employeeI
         title={`Monthly ${metric.label.toLowerCase()}`}
         actions={
           <>
-            <select className="input input-sm" value={perf} onChange={(e) => setPerf(e.target.value as TrendMetric)} aria-label="Performance metric">
-              {PERF_METRICS.map((m) => (
-                <option key={m.key} value={m.key}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+            <Select size="sm" label="Performance metric" value={perf} onChange={setPerf} options={PERF_METRICS.map((m) => ({ value: m.key, label: m.label }))} />
             {!employeeId && <Segmented size="sm" label="Level" value={perfLevel} onChange={setPerfLevel} options={[{ value: 'team', label: 'Team' }, { value: 'individual', label: 'By employee' }]} />}
           </>
         }
