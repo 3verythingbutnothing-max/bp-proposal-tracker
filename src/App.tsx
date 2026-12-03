@@ -79,6 +79,7 @@ export function App() {
           <Overview />
         )}
       </main>
+      <BottomNav page={page} />
       {ready && <GlobalLayers />}
       <Toasts />
     </div>
@@ -120,6 +121,24 @@ function DemoBanner() {
   );
 }
 
+/**
+ * Phone navigation. Rendered at the app root (not inside the sticky header): on iOS a fixed bar
+ * nested in a sticky one jitters and flickers while scrolling.
+ */
+function BottomNav({ page }: { page: string }) {
+  const slide = useSlideIndicator<HTMLElement>(page);
+  return (
+    <nav ref={slide.ref} className="bottom-nav" aria-label="Primary">
+      <SlideIndicator box={slide.box} animate={slide.animate} variant="underline" inset={14} className="bottom-nav-underline" />
+      {NAV.map((n) => (
+        <a key={n.key} href={`#/${n.key}`} className={cx('bottom-link', page === n.key && 'is-active')} data-active={page === n.key} aria-current={page === n.key ? 'page' : undefined}>
+          {n.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function TopBar({ page }: { page: string }) {
   const navSlide = useSlideIndicator<HTMLElement>(page);
   const saveState = useStore((s) => s.saveState);
@@ -148,7 +167,7 @@ function TopBar({ page }: { page: string }) {
           <span className="brand-sub">JF Concept</span>
         </span>
       </a>
-      <nav ref={navSlide.ref} className="primary-nav" aria-label="Primary">
+      <nav ref={navSlide.ref} className="primary-nav top-nav" aria-label="Primary">
         <SlideIndicator box={navSlide.box} animate={navSlide.animate} variant="underline" inset={12} className="nav-underline" />
         {NAV.map((n) => (
           <a key={n.key} href={`#/${n.key}`} className={cx('nav-link', page === n.key && 'is-active')} data-active={page === n.key} aria-current={page === n.key ? 'page' : undefined}>
