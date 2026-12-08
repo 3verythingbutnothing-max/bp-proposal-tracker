@@ -68,7 +68,7 @@ export function App() {
         {!ready ? (
           <div className="loading" role="status">
             <div className="loading-bar" />
-            Loading demonstration data…
+            Loading data…
           </div>
         ) : page === 'board' ? (
           <Board />
