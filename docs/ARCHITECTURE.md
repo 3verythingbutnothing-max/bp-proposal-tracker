@@ -85,3 +85,11 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 - Hash routing (`#/board`, `#/tracker/repairs`, `#/analytics?view=individual`) makes refreshes and deep links work on GitHub Pages without a 404 fallback.
 - Design tokens live in `src/styles/tokens.css`, and all motion durations come from tokens. `prefers-reduced-motion` disables animation.
 - Fonts (Inter, Barlow Semi Condensed, IBM Plex Mono) are bundled from npm, so the app makes no third-party requests at runtime.
+
+## About page and update notes
+
+`src/pages/About.tsx` shows the sample-data notice, where data is stored, the contact and the update notes. Notes live in `settings.updateNotes`, so they follow the same shared/local rules as other settings; resetting the sample data keeps them. The tracker is intended to be integrated with the IPT Proposal Hub; no connection exists yet.
+
+## Data saved by an older version
+
+`src/domain/normalize.ts` fills in fields added since a workspace was saved. With live sync this must happen where data enters (`src/data/sync.ts`), before a record is remembered as synced: unsent edits are detected by object identity, so filling in a field later makes the record look locally edited and other people's changes to it are skipped.

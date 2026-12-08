@@ -305,6 +305,18 @@ export interface Settings {
   density: 'comfortable' | 'compact';
   /** Team-defined Proposal Tracker columns (shared with everyone in live mode). */
   customColumns: CustomColumn[];
+  /** Release notes shown on the About page, editable in the app. */
+  updateNotes: UpdateNote[];
+}
+
+/** One entry on the About page. In `body`, lines starting with "-" become bullets. */
+export interface UpdateNote {
+  id: string;
+  version: string;
+  date: ISODate;
+  title: string;
+  body: string;
+  author: string;
 }
 
 export type RefreshMode = 'all' | 'original' | 'refresh';

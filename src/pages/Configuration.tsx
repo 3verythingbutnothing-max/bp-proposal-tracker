@@ -831,7 +831,7 @@ function DataSection() {
       >
         <p className="prose">
           {shared && <b>Everyone using the shared workspace will see this reset. </b>}
-          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset. Download a backup first if you may need it. This cannot be undone.
+          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset. Update notes on the About page are kept. Download a backup first if you may need it. This cannot be undone.
         </p>
       </Modal>
       <Modal

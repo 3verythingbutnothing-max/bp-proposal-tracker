@@ -1,7 +1,7 @@
 {
   "name": "bp-proposal-tracker",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "B&P Proposal Tracker — demonstration application with synthetic data",
   "license": "MIT",
   "type": "module",

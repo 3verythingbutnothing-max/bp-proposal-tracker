@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { buildRows, type AnalyticsContext, type Row } from '../domain/analytics';
 import { fmtDate, todayISO } from '../domain/dates';
 import { DEFAULT_SETTINGS, REFRESH_TAG_ID, defaultScoringConfig } from '../domain/defaults';
+import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
 import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
   ActionTask,
@@ -25,6 +26,7 @@ import type {
   CustomColumnType,
   CustomValue,
   UntrackedField,
+  UpdateNote,
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
 import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
@@ -83,12 +85,6 @@ export function useLocalUser(): string {
   );
 }
 
-/** Fill fields added in later schema versions so older saved or imported records still load. */
-export function normalizeProposal(p: Proposal): Proposal {
-  return p.rounds && p.checklist && p.collaboratorIds ? p : { ...p, rounds: p.rounds ?? [], checklist: p.checklist ?? [], collaboratorIds: p.collaboratorIds ?? [] };
-}
-
-/** Fill settings and collections added in later versions so older data still loads. */
 const UNTRACKED_LABEL: Record<UntrackedField, string> = { complexity: 'Complexity', rangeBoms: 'Range BOMs', firstPass: 'First-pass accuracy' };
 
 function cleanOptions(list: string[]): string[] {
@@ -100,14 +96,6 @@ function customSummary(col: CustomColumn, v: CustomValue): string {
   if (col.type === 'checkbox') return `${col.name} ${v ? 'checked' : 'unchecked'}`;
   if (col.type === 'date') return `${col.name} set to ${fmtDate(String(v), true)}`;
   return `${col.name} set to ${v}`;
-}
-
-export function normalizeData(data: AppData): AppData {
-  return { ...data, tasks: data.tasks ?? [], settings: normalizeSettings(data.settings), proposals: data.proposals.map(normalizeProposal) };
-}
-
-function normalizeSettings(s: Settings): Settings {
-  return s && Array.isArray(s.customColumns) ? s : { ...DEFAULT_SETTINGS, ...s, customColumns: s?.customColumns ?? [] };
 }
 
 type BoardItem = { kind: 'proposal'; item: Proposal } | { kind: 'task'; item: ActionTask };
@@ -874,6 +862,38 @@ class Store {
     this.commit({ settings: { ...this.state.data.settings, ...patch } });
   }
 
+  /* ───────────── About page: update notes ───────────── */
+
+  get updateNotes(): UpdateNote[] {
+    return this.state.data.settings.updateNotes;
+  }
+
+  /** Add a note, or replace the one with the same id. */
+  saveUpdateNote(input: Omit<UpdateNote, 'id' | 'author'> & { id?: string }): string {
+    const prev = this.updateNotes.find((n) => n.id === input.id);
+    const note: UpdateNote = {
+      id: prev?.id ?? uid('note'),
+      version: input.version.trim(),
+      date: input.date,
+      title: input.title.trim(),
+      body: input.body.trim(),
+      author: prev ? prev.author : this.actor(),
+    };
+    this.updateSettings({ updateNotes: prev ? this.updateNotes.map((n) => (n.id === prev.id ? note : n)) : [note, ...this.updateNotes] });
+    return note.id;
+  }
+
+  removeUpdateNote(id: string): UpdateNote | null {
+    const note = this.updateNotes.find((n) => n.id === id);
+    if (!note) return null;
+    this.updateSettings({ updateNotes: this.updateNotes.filter((n) => n.id !== id) });
+    return note;
+  }
+
+  restoreUpdateNote(note: UpdateNote) {
+    if (!this.updateNotes.some((n) => n.id === note.id)) this.updateSettings({ updateNotes: [note, ...this.updateNotes] });
+  }
+
   /* ───────────── custom columns ───────────── */
 
   get customColumns(): CustomColumn[] {
@@ -981,6 +1001,8 @@ class Store {
 
   replaceAll(data: AppData) {
     this.undoStack = [];
+    // Backups made before update notes existed keep the notes already here.
+    if (!data.settings?.updateNotes) data = { ...data, settings: { ...data.settings, updateNotes: this.updateNotes } };
     const full: AppData = { ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
     if (this.repo?.replace) {
       this.state = { ...this.state, data: full, canUndo: false };
@@ -993,7 +1015,9 @@ class Store {
 
   async resetDemo() {
     this.undoStack = [];
-    const data = generateSeed(todayISO());
+    const seed = generateSeed(todayISO());
+    // Update notes describe the app, not the sample data, so a reset keeps them.
+    const data: AppData = { ...seed, settings: { ...seed.settings, updateNotes: this.updateNotes } };
     if (this.repo?.replace) {
       this.state = { ...this.state, data, canUndo: false };
       this.emit();

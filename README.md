@@ -1,5 +1,7 @@
 # B&P Proposal Tracker
 
+**v0.1.** Intended to be integrated with the IPT Proposal Hub (not connected yet).
+
 > **DEMONSTRATION ONLY — SYNTHETIC SAMPLE DATA.** This is not an officially deployed Leonardo DRS system and is not approved or endorsed by Leonardo DRS. Every proposal record, B&P number, part number, assignment and performance metric is fictional.
 
 One application in place of three separate tools: the Microsoft Teams action-item board, the Excel B&P tracker with complexity scoring, and individual and team performance reporting. A proposal is entered once. The board, the category trackers and every analytic read that same record.
@@ -21,6 +23,7 @@ One application in place of three separate tools: the Microsoft Teams action-ite
 | **Analytics: Team** | Month, YTD, full-year and custom periods; employee, category, tier and refresh filters; comparison with the previous equivalent period, shown only when the data covers it. Category mix, individual contribution, contribution by category (four donuts), on-time and first-pass donuts, a side-by-side comparison with complexity context, lead time min/avg/max (calendar or business days), volume (grouped or stacked), refresh analysis and complexity mix. Year trends: demand vs completion, monthly completions by employee, monthly category volume, and performance trends. Chart segments and counts drill down to the underlying records. |
 | **PDF reports** | **Download PDF** on Analytics saves the view you're looking at (Team, or one person's Individual view) for the selected period and filters. It's a landscape Letter report with a header, the demonstration disclaimer and page numbers, laid out at desktop width even when exported from a phone. |
 | **Analytics: Individual** | Employee selector; seven KPIs including active workload; volume, category mix, refreshes, complexity mix, on-time with exception detail, first-pass, lead time, monthly trends, and a filterable proposal history. |
+| **About** | What the site is, the sample-data notice, where data is stored and who to contact, plus update notes anyone on the site can add, edit or remove (with undo). The newest note's version is shown as the current version. Resetting the sample data keeps the notes. |
 | **Configuration** | Team (add, edit, colour, reorder, archive), categories (name, colour, Range BOM and Planning Start applicability, lead-time baseline, criteria), custom tracker columns, tags (create, rename, colour, reorder, archive), complexity scoring (an editable matrix with validation, a live calculator, versioning, load-as-draft, restore original, and controlled recalculation), analytics settings, and data management (CSV import and export, analytics summary export, JSON backup and restore, reset). |
 
 ## Complexity scoring (as implemented)

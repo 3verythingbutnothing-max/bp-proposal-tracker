@@ -192,7 +192,7 @@ export function Modal({ open, onClose, title, children, footer, width = 620 }: {
   const { mounted, closing } = usePresence(open);
   const ref = useRef<HTMLDivElement>(null);
   useEscape(onClose, open);
-  useFocusTrap(ref, open);
+  useFocusTrap(ref, open && mounted);
   const titleId = useId();
   if (!mounted) return null;
   return (
@@ -217,7 +217,7 @@ export function Drawer({ open, onClose, children, width = 680, label }: { open: 
   const { mounted, closing } = usePresence(open, 240);
   const ref = useRef<HTMLDivElement>(null);
   useEscape(onClose, open);
-  useFocusTrap(ref, open);
+  useFocusTrap(ref, open && mounted);
   if (!mounted) return null;
   return (
     <Portal>

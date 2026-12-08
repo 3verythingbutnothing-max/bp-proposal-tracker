@@ -14,7 +14,7 @@ No other DRS dashboards, proposal databases or shared design-system packages wer
 ## 1. Reusable functionality (confirmed)
 
 - **Visual language (DRS Hub):** a charcoal top bar, white surfaces, a red accent (`#e4002b`), Inter, and dense data tables. The tracker reuses this direction (charcoal chrome, a single red accent, neutral surfaces). No code was reused.
-- **Demonstration disclaimer pattern (DRS Hub):** a persistent "fictional concept demonstration" notice and an explicit statement that no official logo is used. The tracker follows the same pattern.
+- **Demonstration disclaimer pattern (DRS Hub):** a persistent "fictional concept demonstration" notice and an explicit statement that no official logo is used. The tracker started with the same pattern; since v0.1 the notice is on the About page and in PDF footers instead of a banner.
 - **Server-side patterns (both):** Prisma schemas, Zod-validated route handlers, audit-log tables and role checks. These are good references for the Phase Two backend (see ARCHITECTURE.md).
 
 ## 2. Overlap (confirmed)

@@ -237,7 +237,7 @@ describe('custom tracker columns', () => {
     const b = store.addCustomColumn({ name: 'B', type: 'date' });
     store.moveCustomColumn(b, -1);
     expect(store.customColumns.map((c) => c.id)).toEqual([b, a]);
-    const { normalizeData } = await import('../src/state/store');
+    const { normalizeData } = await import('../src/domain/normalize');
     const old = { ...store.data, settings: { ...store.data.settings, customColumns: undefined as never } };
     expect(normalizeData(old).settings.customColumns).toEqual([]);
   });
@@ -257,5 +257,25 @@ describe('not-tracked fields', () => {
     store.setTracked(p.id, 'firstPass', false);
     expect(store.get(p.id)!.untracked).toEqual(['rangeBoms', 'firstPass']);
     expect(store.get(p.id)!.activity.at(-1)?.summary).toContain('First-pass accuracy marked N/A');
+  });
+});
+
+describe('update notes', () => {
+  it('starts with v0.1 and adds, edits, removes and restores notes', async () => {
+    expect(store.updateNotes).toHaveLength(1);
+    expect(store.updateNotes[0].body).toContain('IPT Proposal Hub');
+    const id = store.saveUpdateNote({ version: ' v0.2 ', date: today, title: '', body: ' - Change ' });
+    expect(store.updateNotes[0]).toMatchObject({ id, version: 'v0.2', body: '- Change' });
+    store.saveUpdateNote({ ...store.updateNotes[0], body: 'Edited' });
+    expect(store.updateNotes).toHaveLength(2);
+    expect(store.updateNotes[0].body).toBe('Edited');
+    const gone = store.removeUpdateNote(id)!;
+    expect(store.updateNotes).toHaveLength(1);
+    store.restoreUpdateNote(gone);
+    // Notes describe the app, so resetting sample data or restoring an older backup keeps them.
+    await store.resetDemo();
+    expect(store.updateNotes.map((n) => n.id)).toContain(id);
+    store.replaceAll({ ...store.data, settings: { ...store.data.settings, updateNotes: undefined as never } });
+    expect(store.updateNotes.map((n) => n.id)).toContain(id);
   });
 });

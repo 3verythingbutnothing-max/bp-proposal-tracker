@@ -63,7 +63,6 @@ interface UIState {
   toasts: Toast[];
   board: BoardFilters;
   analytics: AnalyticsState | null;
-  disclaimerOpen: boolean;
   searchOpen: boolean;
   identityOpen: boolean;
 }
@@ -96,7 +95,6 @@ let state: UIState = {
   toasts: [],
   board: { ...EMPTY_BOARD_FILTERS },
   analytics: null,
-  disclaimerOpen: false,
   searchOpen: false,
   identityOpen: false,
 };

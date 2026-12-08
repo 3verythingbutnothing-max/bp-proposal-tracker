@@ -15,6 +15,7 @@ import { Board } from './pages/Board';
 import { Tracker } from './pages/Tracker';
 import { Analytics } from './pages/Analytics';
 import { Configuration } from './pages/Configuration';
+import { About, currentVersion } from './pages/About';
 
 const NAV = [
   { key: 'overview', label: 'Overview' },
@@ -22,7 +23,10 @@ const NAV = [
   { key: 'tracker', label: 'Proposal Tracker' },
   { key: 'analytics', label: 'Analytics' },
   { key: 'config', label: 'Configuration' },
+  { key: 'about', label: 'About' },
 ];
+/** Six labels don't fit a phone's bottom menu, so on phones About is a link at the end of each page. */
+const BOTTOM_NAV = NAV.filter((n) => n.key !== 'about');
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -59,7 +63,6 @@ export function App() {
   return (
     <div className="app">
       <a className="skip-link" href="#main">Skip to content</a>
-      <DemoBanner />
       <TopBar page={page} />
       <main id="main" className="main" key={page}>
         {!ready ? (
@@ -75,10 +78,13 @@ export function App() {
           <Analytics />
         ) : page === 'config' ? (
           <Configuration />
+        ) : page === 'about' ? (
+          <About />
         ) : (
           <Overview />
         )}
       </main>
+      {ready && page !== 'about' && <AboutLink />}
       <BottomNav page={page} />
       {ready && <GlobalLayers />}
       <Toasts />
@@ -86,38 +92,14 @@ export function App() {
   );
 }
 
-function DemoBanner() {
-  const open = useUI((s) => s.disclaimerOpen);
-  const shared = useStore((s) => s.live !== 'local');
+/** Shown under the page on narrow screens, where the top menu has no room for About. */
+function AboutLink() {
+  const notes = useData((d) => d.settings.updateNotes);
+  const version = currentVersion(notes);
   return (
-    <>
-      <div className="demo-banner" role="note">
-        <strong>DEMONSTRATION ONLY — SYNTHETIC SAMPLE DATA</strong>
-        <span className="demo-banner-text">Not an officially deployed Leonardo DRS system. All records are fictional.</span>
-        <button type="button" className="demo-banner-link" onClick={() => setUI({ disclaimerOpen: true })}>
-          Details
-        </button>
-      </div>
-      <Modal open={open} onClose={() => setUI({ disclaimerOpen: false })} title="Demonstration only — synthetic sample data" width={560}>
-        <div className="prose">
-          <p>This application contains synthetic demonstration data and is not an officially deployed Leonardo DRS system. It is not approved, deployed, or endorsed by Leonardo DRS.</p>
-          <p>All proposal records, B&P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
-          {shared ? (
-            <p>
-              Everyone who opens this site shares one live workspace: changes appear for all users within a second. Data is stored on a Cloudflare server, there is no login, and anyone with the link can view and edit it. <b>Do not enter real B&P numbers, part numbers, supplier, customer or employee performance data</b> until an approved DRS system replaces this demo. Names on notes are self-reported, not authenticated.
-            </p>
-          ) : (
-            <p>Data is stored only in this browser (IndexedDB). It is not shared with other users or sent to any server. The name used for notes is not an authenticated identity.</p>
-          )}
-          <p>This is a temporary website, built to fit more easily into our current workflow while the full ISC Hub is still being finished, launched, and connected to the data marts.</p>
-          <p className="disclaimer-contact">
-            <strong>
-              Please reach out to me with any questions or concerns: <a href="mailto:joshua.faulkner@drs.com">joshua.faulkner@drs.com</a>
-            </strong>
-          </p>
-        </div>
-      </Modal>
-    </>
+    <footer className="about-link">
+      <a href="#/about">About{version && ` · ${version}`}</a>
+    </footer>
   );
 }
 
@@ -130,7 +112,7 @@ function BottomNav({ page }: { page: string }) {
   return (
     <nav ref={slide.ref} className="bottom-nav" aria-label="Primary">
       <SlideIndicator box={slide.box} animate={slide.animate} variant="underline" inset={14} className="bottom-nav-underline" />
-      {NAV.map((n) => (
+      {BOTTOM_NAV.map((n) => (
         <a key={n.key} href={`#/${n.key}`} className={cx('bottom-link', page === n.key && 'is-active')} data-active={page === n.key} aria-current={page === n.key ? 'page' : undefined}>
           {n.label}
         </a>
@@ -239,12 +221,11 @@ function IdentityModal() {
   const live = useStore((s) => s.live);
   const localUser = useLocalUser();
   const open = useUI((s) => s.identityOpen);
-  const disclaimer = useUI((s) => s.disclaimerOpen);
   const [other, setOther] = useState('');
-  // First visit to the shared workspace: ask once (after the disclaimer is closed).
+  // First visit to the shared workspace: ask once.
   useEffect(() => {
-    if (live !== 'local' && !localUser && !disclaimer) setUI({ identityOpen: true });
-  }, [live, localUser, disclaimer]);
+    if (live !== 'local' && !localUser) setUI({ identityOpen: true });
+  }, [live, localUser]);
   const choose = (name: string) => {
     if (!name.trim()) return;
     setLocalUser(name);

@@ -69,7 +69,6 @@
   --t-slow: 280ms;
 
   --topbar-h: 60px;
-  --banner-h: 30px;
 }
 
 @media (prefers-reduced-motion: reduce) {

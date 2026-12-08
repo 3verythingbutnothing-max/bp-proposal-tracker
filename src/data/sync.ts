@@ -1,4 +1,5 @@
-import type { AppData } from '../domain/types';
+import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
+import type { AppData, Proposal, Settings } from '../domain/types';
 import type { Collection, DataRepository, LiveHandlers, LiveStatus, RemoteOp } from './repository';
 
 /**
@@ -27,6 +28,14 @@ const SINGLE: Collection[] = ['settings', 'meta'];
 const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
 
 const clientId = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 12);
+
+/** Normalize incoming records before they are recorded as synced (see domain/normalize). */
+function normalizeOp(op: RemoteOp): RemoteOp {
+  if (op.v == null) return op;
+  if (op.c === 'settings') return { ...op, v: normalizeSettings(op.v as Settings) };
+  if (op.c === 'proposals') return { ...op, v: normalizeProposal(op.v as Proposal) };
+  return op;
+}
 
 export class SyncRepository implements DataRepository {
   readonly kind = 'remote' as const;
@@ -134,7 +143,7 @@ export class SyncRepository implements DataRepository {
   private async fetchState(): Promise<AppData | null> {
     const { status, body } = await this.http<{ data: AppData | null }>('/api/state', undefined, 10000);
     if (status !== 200) throw new Error(`state ${status}`);
-    return body?.data ?? null;
+    return body?.data ? normalizeData(body.data) : null;
   }
 
   /* ───────────── DataRepository ───────────── */
@@ -155,7 +164,8 @@ export class SyncRepository implements DataRepository {
       this.offlineStart = true;
       this.setStatus('offline');
       this.scheduleReconnect();
-      const cached = await this.cache.load().catch(() => null);
+      const stored = await this.cache.load().catch(() => null);
+      const cached = stored ? normalizeData(stored) : null;
       if (cached) this.setSynced(cached);
       return cached;
     }
@@ -170,8 +180,9 @@ export class SyncRepository implements DataRepository {
       try {
         const { status, body } = await this.http<{ data: AppData }>('/api/init', { method: 'POST', body: JSON.stringify({ data }) }, 20000);
         if (status === 409 && body?.data) {
-          this.setSynced(body.data);
-          this.handlers?.onReplace(body.data);
+          const theirs = normalizeData(body.data);
+          this.setSynced(theirs);
+          this.handlers?.onReplace(theirs);
         }
       } catch {
         this.offlineStart = true;
@@ -242,8 +253,9 @@ export class SyncRepository implements DataRepository {
         return;
       }
       if (msg.t === 'ops' && msg.ops && msg.from !== clientId) {
-        this.handlers?.onOps(msg.ops);
-        this.apply(msg.ops);
+        const ops = msg.ops.map(normalizeOp);
+        this.handlers?.onOps(ops);
+        this.apply(ops);
         // Keep the offline cache current too.
         const touched = new Set(msg.ops.map((o) => o.c));
         void Promise.resolve().then(() => this.cacheFromSynced(touched));

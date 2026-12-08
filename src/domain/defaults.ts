@@ -1,4 +1,4 @@
-import type { Category, ComplexityConfig, Employee, Settings, Tag } from './types';
+import type { Category, ComplexityConfig, Employee, Settings, Tag, UpdateNote } from './types';
 
 /**
  * Default demonstration configuration. Everything here is editable in Configuration.
@@ -181,6 +181,22 @@ export function defaultScoringConfig(createdAt: string): ComplexityConfig {
   };
 }
 
+export const FIRST_UPDATE_NOTE: UpdateNote = {
+  id: 'note-v0-1',
+  version: 'v0.1',
+  date: '2026-12-08',
+  title: 'First version',
+  body: [
+    'Intended to be integrated with the IPT Proposal Hub. The two are not connected yet.',
+    '- Action Item Board with proposals, refreshes and miscellaneous items',
+    '- Proposal Tracker with complexity scoring and custom columns',
+    '- Team and individual analytics with PDF reports',
+    '- Excel and CSV import, including older years with different columns',
+    '- Live shared workspace: changes appear for everyone',
+  ].join('\n'),
+  author: '',
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   leadTimeUnit: 'calendar',
   holidays: [],
@@ -192,6 +208,7 @@ export const DEFAULT_SETTINGS: Settings = {
   simulatedUser: 'Demo User',
   density: 'comfortable',
   customColumns: [],
+  updateNotes: [FIRST_UPDATE_NOTE],
 };
 
 export const EXCEPTION_REASONS = [
