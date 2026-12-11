@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useState } from 'react';
+import { diffDays, fmtDate, todayISO } from '../domain/dates';
+import { fromEmployee, isLink, LTA_STATUS_LABEL, ltaStatus, parsePartNumbers, personKey, personName, TERM_PRESETS, termEnd, type LtaStatus } from '../domain/lta';
+import type { Agreement, Employee, LtaPerson } from '../domain/types';
+import { useLookups } from '../state/hooks';
+import { store, useData, useStore, useToday } from '../state/store';
+import { toast } from '../state/ui';
+import { IconCopy, IconExternal, IconPlus, IconTrash } from './icons';
+import { Avatar, Button, Field, Modal, cx } from './primitives';
+import { DateInput } from './ProposalDrawer';
+
+const OUTSIDE_COLOR = '#7B8490';
+
+function initials(name: string) {
+  const words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
+}
+
+/** Teammates use their avatar; people outside the team get a neutral one with their initials. */
+export function PersonAvatar({ person, size = 24, ring }: { person: LtaPerson; size?: number; ring?: boolean }) {
+  const L = useLookups();
+  const emp = person.employeeId ? L.empById.get(person.employeeId) : undefined;
+  if (emp) return <Avatar employee={emp} size={size} ring={ring} />;
+  return (
+    <span className={cx('avatar avatar-outside', ring && 'avatar-ring')} style={{ width: size, height: size, background: OUTSIDE_COLOR, fontSize: Math.round(size * 0.38) }} aria-hidden="true">
+      {initials(person.name)}
+    </span>
+  );
+}
+
+export function PersonName({ person, size = 22 }: { person: LtaPerson; size?: number }) {
+  const L = useLookups();
+  return (
+    <span className="emp-name">
+      <PersonAvatar person={person} size={size} />
+      <span className="lta-person-name">{personName(person, L.empById)}</span>
+    </span>
+  );
+}
+
+export function PeopleStack({ people, size = 22 }: { people: LtaPerson[]; size?: number }) {
+  const L = useLookups();
+  if (!people.length) return <span className="muted">—</span>;
+  const names = people.map((p) => personName(p, L.empById)).join(', ');
+  return (
+    <span className="collab-stack" data-tip={names} aria-label={names}>
+      {people.map((p) => (
+        <PersonAvatar key={personKey(p)} person={p} size={size} ring />
+      ))}
+    </span>
+  );
+}
+
+export function LtaStatusPill({ a, size }: { a: Agreement; size?: 'sm' }) {
+  const today = useToday();
+  const days = useData((d) => d.settings.ltaExpiringDays);
+  const s = ltaStatus(a, today, days);
+  const text = s === 'expired' ? 'Expired' : s === 'expiring' ? endsIn(a.expiresDate!, today) : 'Active';
+  return <span className={cx('status-pill lta-pill', `is-${s}`, size)}>{text}</span>;
+}
+
+export const STATUS_TONE: Record<LtaStatus, string> = { active: 'var(--good)', expiring: 'var(--warn)', expired: 'var(--bad)' };
+export { LTA_STATUS_LABEL };
+
+/** Where the signed agreement lives: links open in a new tab, folder paths can be copied. */
+export function FileRef({ value, compact }: { value: string; compact?: boolean }) {
+  if (!value) return <span className="muted">—</span>;
+  if (isLink(value)) {
+    return (
+      <a className="lta-file" href={value.trim()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} title={value}>
+        <IconExternal size={15} />
+        <span>{compact ? 'Open link' : value.replace(/^https?:\/\//, '')}</span>
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="lta-file is-path"
+      title={`${value}\nClick to copy`}
+      onClick={(e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(value).then(
+          () => toast('Path copied', { tone: 'success' }),
+          () => toast('Could not copy. Select the path in the LTA to copy it.', { tone: 'error' }),
+        );
+      }}
+    >
+      <IconCopy size={15} />
+      <span>{compact ? 'Copy path' : value}</span>
+    </button>
+  );
+}
+
+/**
+ * Choose people from the team or add someone outside it. Outside names already used on other
+ * LTAs are offered again so the same person is spelled the same way.
+ */
+export function PersonPicker({ value, onChange, single, exclude = [], label }: { value: LtaPerson[]; onChange: (v: LtaPerson[]) => void; single?: boolean; exclude?: LtaPerson[]; label: string }) {
+  const L = useLookups();
+  const agreements = useData((d) => d.agreements);
+  const [name, setName] = useState('');
+  const chosen = new Set(value.map(personKey));
+  const excluded = new Set(exclude.map(personKey));
+  const outsideUsed = useMemo(() => {
+    const m = new Map<string, LtaPerson>();
+    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!p.employeeId) m.set(personKey(p), p);
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [agreements]);
+  const options: LtaPerson[] = [
+    ...L.employees.filter((e) => e.active || chosen.has(`emp:${e.id}`)).map(fromEmployee),
+    ...outsideUsed,
+    ...value.filter((p) => !p.employeeId && !outsideUsed.some((o) => personKey(o) === personKey(p))),
+  ].filter((p) => !excluded.has(personKey(p)));
+
+  const toggle = (p: LtaPerson) => {
+    const k = personKey(p);
+    if (single) onChange(chosen.has(k) ? [] : [p]);
+    else onChange(chosen.has(k) ? value.filter((x) => personKey(x) !== k) : [...value, p]);
+  };
+  const add = () => {
+    const n = name.trim().replace(/\s+/g, ' ');
+    if (!n) return;
+    const emp = L.employees.find((e) => e.displayName.toLowerCase() === n.toLowerCase() || e.fullName.toLowerCase() === n.toLowerCase());
+    const p: LtaPerson = emp ? fromEmployee(emp) : outsideUsed.find((o) => o.name.toLowerCase() === n.toLowerCase()) ?? { employeeId: null, name: n };
+    if (excluded.has(personKey(p))) {
+      toast(single ? 'That person is already a collaborator.' : 'That person is the owner.', { tone: 'error' });
+      return;
+    }
+    if (!chosen.has(personKey(p)) || single) onChange(single ? [p] : [...value, p]);
+    setName('');
+  };
+
+  return (
+    <div className="person-picker">
+      <div className="emp-choice collab-choice" role="group" aria-label={label}>
+        {options.map((p) => {
+          const k = personKey(p);
+          const on = chosen.has(k);
+          const emp = p.employeeId ? L.empById.get(p.employeeId) : undefined;
+          return (
+            <button key={k} type="button" aria-pressed={on} className={cx('emp-option', on && 'is-on', !emp && 'is-outside')} style={{ ['--emp' as string]: emp?.color ?? OUTSIDE_COLOR }} onClick={() => toggle(p)}>
+              <PersonAvatar person={p} size={24} />
+              {personName(p, L.empById)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="person-add">
+        <input
+          className="input input-sm"
+          value={name}
+          maxLength={60}
+          placeholder="Someone outside the team? Type a name"
+          aria-label={`Add ${label.toLowerCase()} by name`}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <Button size="sm" icon={<IconPlus size={15} />} onClick={add} disabled={!name.trim()}>
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Remove an LTA for everyone, with Undo. */
+export function removeAgreement(a: Agreement) {
+  const gone = store.removeAgreement(a.id);
+  if (gone) toast(`${a.supplier} LTA removed`, { action: { label: 'Undo', run: () => store.restoreAgreements([gone]) } });
+}
+
+/** Add (agreement = null) or edit an LTA. */
+export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreement: Agreement | null; onClose: () => void }) {
+  const live = useStore((s) => s.live !== 'local');
+  const L = useLookups();
+  const [supplier, setSupplier] = useState('');
+  const [parts, setParts] = useState('');
+  const [owner, setOwner] = useState<LtaPerson[]>([]);
+  const [collabs, setCollabs] = useState<LtaPerson[]>([]);
+  const [signed, setSigned] = useState<string | null>(null);
+  const [expires, setExpires] = useState<string | null>(null);
+  const [fileRef, setFileRef] = useState('');
+  const [notes, setNotes] = useState('');
+  const [tried, setTried] = useState(false);
+  const suppliers = useData((d) => d.agreements);
+  const supplierList = useMemo(() => [...new Set(suppliers.map((a) => a.supplier))].sort(), [suppliers]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSupplier(agreement?.supplier ?? '');
+    setParts(agreement?.partNumbers.join('\n') ?? '');
+    const me = L.activeEmployees.find((e) => e.displayName === store.actor());
+    setOwner(agreement ? [agreement.owner] : me ? [fromEmployee(me)] : []);
+    setCollabs(agreement?.collaborators ?? []);
+    setSigned(agreement?.signedDate ?? todayISO());
+    setExpires(agreement?.expiresDate ?? null);
+    setFileRef(agreement?.fileRef ?? '');
+    setNotes(agreement?.notes ?? '');
+    setTried(false);
+    // Reset only when the dialog opens or switches record.
+  }, [open, agreement?.id]);
+
+  const partList = parsePartNumbers(parts);
+  const today = todayISO();
+  const issues = [
+    !supplier.trim() && 'Add the supplier.',
+    !partList.length && 'Add at least one part number.',
+    !owner.length && 'Choose who owns this LTA.',
+    !signed && 'Add the date the agreement was made.',
+    signed && expires && expires < signed && 'The expiration date is before the date it was made.',
+  ].filter(Boolean) as string[];
+
+  const save = () => {
+    setTried(true);
+    if (issues.length) return;
+    store.saveAgreement({ id: agreement?.id, supplier, partNumbers: partList, owner: owner[0], collaborators: collabs, signedDate: signed!, expiresDate: expires, fileRef, notes });
+    toast(agreement ? 'LTA updated' : `${supplier.trim()} LTA added`, { tone: 'success' });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      width={720}
+      title={agreement ? 'Edit long-term agreement' : 'New long-term agreement'}
+      footer={
+        <>
+          {agreement && (
+            <Button variant="ghost" className="btn-danger-text foot-left" icon={<IconTrash size={16} />} onClick={() => { onClose(); removeAgreement(agreement); }}>
+              Remove LTA
+            </Button>
+          )}
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save}>
+            {agreement ? 'Save' : 'Add LTA'}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack-lg lta-form">
+        <div className="form-grid">
+          <Field label="Supplier" required>
+            <input className={cx('input', tried && !supplier.trim() && 'is-invalid')} data-autofocus value={supplier} maxLength={120} list="lta-suppliers" placeholder="Supplier name" onChange={(e) => setSupplier(e.target.value)} />
+            <datalist id="lta-suppliers">
+              {supplierList.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Part numbers" required hint={partList.length > 1 ? `${partList.length} part numbers` : 'One per line, or separated by commas.'}>
+            <textarea className={cx('input mono', tried && !partList.length && 'is-invalid')} rows={2} value={parts} maxLength={4000} placeholder="e.g. SYN-12345-01" onChange={(e) => setParts(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Owner" required hint="Counts toward this person's LTAs. Can be anyone, on the team or not.">
+          <PersonPicker label="Owner" single value={owner} onChange={(v) => { setOwner(v); setCollabs((c) => c.filter((x) => !v.some((o) => personKey(o) === personKey(x)))); }} />
+        </Field>
+        <Field label="Collaborators" hint="Optional. Shown on their individual analytics as collaborations.">
+          <PersonPicker label="Collaborators" value={collabs} exclude={owner} onChange={setCollabs} />
+        </Field>
+        <div className="form-grid">
+          <Field label="Date made" required hint={signed && signed > today ? 'This date is in the future.' : 'Counts toward the goal for that year.'}>
+            <DateInput value={signed} label="Date made" onChange={setSigned} />
+          </Field>
+          <Field label="Expiration date" hint={expires ? ltaHint(expires, today) : 'Optional. Leave empty if it has no end date.'}>
+            <div className="lta-expiry">
+              <DateInput value={expires} label="Expiration date" min={signed} onChange={setExpires} />
+              <div className="lta-terms" role="group" aria-label="Set term from the date made">
+                {TERM_PRESETS.map((y) => (
+                  <button key={y} type="button" className="chip-btn" disabled={!signed} onClick={() => signed && setExpires(termEnd(signed, y))}>
+                    {y} yr
+                  </button>
+                ))}
+                {expires && (
+                  <button type="button" className="chip-btn" onClick={() => setExpires(null)}>
+                    No end date
+                  </button>
+                )}
+              </div>
+            </div>
+          </Field>
+        </div>
+        <Field
+          label="Where the agreement is saved"
+          hint={`A link or folder path. Only the location is kept here; the file is never uploaded.${live ? ' Everyone with the site link can see it.' : ''}`}
+        >
+          <input className="input" value={fileRef} maxLength={600} placeholder="https://… or S:\Supply Chain\LTAs\…" onChange={(e) => setFileRef(e.target.value)} />
+        </Field>
+        <Field label="Notes">
+          <textarea className="input" rows={3} value={notes} maxLength={3000} placeholder="Terms worth remembering, renewal plans…" onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+        {tried && issues.length > 0 && (
+          <ul className="form-issues" role="alert">
+            {issues.map((i) => (
+              <li key={i}>{i}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function ltaHint(expires: string, today: string) {
+  if (expires < today) return `Expired ${fmtDate(expires, true)}.`;
+  return `${endsIn(expires, today)}.`;
+}
+
+/** "Ends today", "Ends in 34 days", "Ends in about 3 years". */
+export function endsIn(expires: string, today: string) {
+  const n = diffDays(today, expires);
+  if (n <= 0) return 'Ends today';
+  if (n === 1) return 'Ends tomorrow';
+  if (n <= 60) return `Ends in ${n} days`;
+  if (n <= 540) return `Ends in about ${Math.round(n / 30.4)} months`;
+  return `Ends in about ${Math.round(n / 365)} years`;
+}
+
+/** Teammate lookups for people lists that may include archived employees. */
+export function employeeOf(p: LtaPerson, empById: Map<string, Employee>) {
+  return p.employeeId ? empById.get(p.employeeId) : undefined;
+}

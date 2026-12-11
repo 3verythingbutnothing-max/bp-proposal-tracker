@@ -209,6 +209,8 @@ export const DEFAULT_SETTINGS: Settings = {
   density: 'comfortable',
   customColumns: [],
   updateNotes: [FIRST_UPDATE_NOTE],
+  ltaGoal: 15,
+  ltaExpiringDays: 90,
 };
 
 export const EXCEPTION_REASONS = [

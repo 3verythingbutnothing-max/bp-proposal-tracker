@@ -16,13 +16,16 @@ import { Tracker } from './pages/Tracker';
 import { Analytics } from './pages/Analytics';
 import { Configuration } from './pages/Configuration';
 import { About, currentVersion } from './pages/About';
+import { Ltas } from './pages/Ltas';
 
-const NAV = [
+/** `short` is the phone bottom-menu label (six items share a 375px-wide bar). */
+const NAV: { key: string; label: string; short?: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'board', label: 'Action Item Board' },
-  { key: 'tracker', label: 'Proposal Tracker' },
+  { key: 'tracker', label: 'Proposal Tracker', short: 'Tracker' },
+  { key: 'ltas', label: 'LTAs' },
   { key: 'analytics', label: 'Analytics' },
-  { key: 'config', label: 'Configuration' },
+  { key: 'config', label: 'Configuration', short: 'Config' },
   { key: 'about', label: 'About' },
 ];
 /** Six labels don't fit a phone's bottom menu, so on phones About is a link at the end of each page. */
@@ -78,6 +81,8 @@ export function App() {
           <Analytics />
         ) : page === 'config' ? (
           <Configuration />
+        ) : page === 'ltas' ? (
+          <Ltas />
         ) : page === 'about' ? (
           <About />
         ) : (
@@ -114,7 +119,7 @@ function BottomNav({ page }: { page: string }) {
       <SlideIndicator box={slide.box} animate={slide.animate} variant="underline" inset={14} className="bottom-nav-underline" />
       {BOTTOM_NAV.map((n) => (
         <a key={n.key} href={`#/${n.key}`} className={cx('bottom-link', page === n.key && 'is-active')} data-active={page === n.key} aria-current={page === n.key ? 'page' : undefined}>
-          {n.label}
+          {n.short ?? n.label}
         </a>
       ))}
     </nav>

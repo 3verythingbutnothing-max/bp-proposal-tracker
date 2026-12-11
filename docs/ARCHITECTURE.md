@@ -93,3 +93,10 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 ## Data saved by an older version
 
 `src/domain/normalize.ts` fills in fields added since a workspace was saved. With live sync this must happen where data enters (`src/data/sync.ts`), before a record is remembered as synced: unsent edits are detected by object identity, so filling in a field later makes the record look locally edited and other people's changes to it are skipped.
+
+## Long-term agreements
+
+`Agreement` records live in their own collection (`agreements`), synced and stored like proposals. An LTA's owner and collaborators are `LtaPerson` values: teammates keep their employee id so renames follow, and people outside the team are a name only. Status (active, expiring soon, expired) is derived from the dates in `src/domain/lta.ts` and never stored. The yearly goal and expiring-soon window are settings (`ltaGoal`, `ltaExpiringDays`).
+
+Workspaces saved before LTAs existed get the sample LTAs once (`meta.ltaSamples` records that). Sample ids are fixed, so two browsers adding them at the same moment write the same records instead of duplicates. Only the location of a signed agreement is stored; files are never uploaded.
+

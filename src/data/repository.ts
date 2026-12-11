@@ -22,7 +22,7 @@ export interface DataRepository {
 }
 
 export type Collection = keyof AppData;
-const COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
+const COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
 
 /** `live` connected · `connecting` first attempt or reconnecting · `offline` server unreachable · `local` browser-only build. */
 export type LiveStatus = 'live' | 'connecting' | 'offline' | 'local';
@@ -42,13 +42,14 @@ export interface LiveHandlers {
 }
 
 const DB_NAME = 'bp-proposal-tracker';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const KEYED: Record<string, string> = {
   employees: 'id',
   categories: 'id',
   tags: 'id',
   proposals: 'id',
   tasks: 'id',
+  agreements: 'id',
   scoringVersions: 'version',
 };
 
@@ -96,18 +97,19 @@ export class IndexedDbRepository implements DataRepository {
   async load(): Promise<AppData | null> {
     const db = await this.db();
     const tx = db.transaction([...Object.keys(KEYED), 'kv'], 'readonly');
-    const [employees, categories, tags, proposals, tasks, scoringVersions, settings, meta] = await Promise.all([
+    const [employees, categories, tags, proposals, tasks, agreements, scoringVersions, settings, meta] = await Promise.all([
       req(tx.objectStore('employees').getAll()),
       req(tx.objectStore('categories').getAll()),
       req(tx.objectStore('tags').getAll()),
       req(tx.objectStore('proposals').getAll()),
       req(tx.objectStore('tasks').getAll()),
+      req(tx.objectStore('agreements').getAll()),
       req(tx.objectStore('scoringVersions').getAll()),
       req(tx.objectStore('kv').get('settings')),
       req(tx.objectStore('kv').get('meta')),
     ]);
     if (!meta || !settings || !proposals) return null;
-    return { employees, categories, tags, proposals, tasks, scoringVersions, settings, meta } as AppData;
+    return { employees, categories, tags, proposals, tasks, agreements, scoringVersions, settings, meta } as AppData;
   }
 
   async save(data: AppData, changed: ReadonlySet<Collection>): Promise<void> {

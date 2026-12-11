@@ -10,6 +10,7 @@ import { BarChart, Donut, Legend } from '../../ui/charts';
 import { IconRefresh, IconSearch } from '../../ui/icons';
 import { Avatar, CategoryChip, Segmented, TierBadge, cx } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
+import { IndividualLtaSection } from './LtaAnalytics';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, NoData, OnTimeDonut, Panel, Swatch } from './shared';
 import { CategoryBars, Trends } from './TeamAnalytics';
 
@@ -151,6 +152,8 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
           </Panel>
         </>
       )}
+
+      <IndividualLtaSection scope={scope} employeeId={employeeId} />
 
       <Trends scope={{ ...scope, dims }} employeeId={employeeId} />
 

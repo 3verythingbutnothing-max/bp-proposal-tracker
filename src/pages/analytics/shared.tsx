@@ -165,14 +165,15 @@ export function NoData({ children = 'No completed proposals in this period.' }: 
   return <div className="no-data">{children}</div>;
 }
 
-export function DataTable({ head, rows, foot }: { head: ReactNode[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
+/** First column is a label; the rest are right-aligned numbers unless `text` is set. */
+export function DataTable({ head, rows, foot, text }: { head: ReactNode[]; rows: ReactNode[][]; foot?: ReactNode[]; text?: boolean }) {
   return (
     <div className="table-scroll">
     <table className="data-table">
       <thead>
         <tr>
           {head.map((h, i) => (
-            <th key={i} className={i > 0 ? 'num' : undefined}>
+            <th key={i} className={i > 0 && !text ? 'num' : undefined}>
               {h}
             </th>
           ))}
@@ -182,7 +183,7 @@ export function DataTable({ head, rows, foot }: { head: ReactNode[]; rows: React
         {rows.map((r, i) => (
           <tr key={i}>
             {r.map((c, j) => (
-              <td key={j} className={j > 0 ? 'num' : undefined}>
+              <td key={j} className={j > 0 && !text ? 'num' : undefined}>
                 {c}
               </td>
             ))}
@@ -193,7 +194,7 @@ export function DataTable({ head, rows, foot }: { head: ReactNode[]; rows: React
         <tfoot>
           <tr>
             {foot.map((c, j) => (
-              <td key={j} className={j > 0 ? 'num' : undefined}>
+              <td key={j} className={j > 0 && !text ? 'num' : undefined}>
                 {c}
               </td>
             ))}

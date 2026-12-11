@@ -24,6 +24,7 @@ const SECTIONS = [
   { key: 'tags', label: 'Tags' },
   { key: 'scoring', label: 'Complexity scoring' },
   { key: 'analytics', label: 'Analytics settings' },
+  { key: 'ltas', label: 'LTA settings' },
   { key: 'data', label: 'Data management' },
 ];
 
@@ -52,6 +53,7 @@ export function Configuration() {
           {section === 'tags' && <TagsSection />}
           {section === 'scoring' && <ScoringSection />}
           {section === 'analytics' && <AnalyticsSection />}
+          {section === 'ltas' && <LtaSection />}
           {section === 'data' && <DataSection />}
         </div>
       </div>
@@ -646,6 +648,60 @@ function ScoringSection() {
 
 /* ───────────── Analytics settings ───────────── */
 
+function LtaSection() {
+  const settings = useData((d) => d.settings);
+  const agreements = useData((d) => d.agreements);
+  const [goal, setGoal] = useState(String(settings.ltaGoal));
+  useEffect(() => setGoal(String(settings.ltaGoal)), [settings.ltaGoal]);
+  const samples = agreements.filter((a) => a.source === 'seed').length;
+  const commitGoal = () => {
+    const n = Math.round(Number(goal));
+    if (Number.isFinite(n) && n >= 1 && n <= 999) {
+      if (n !== settings.ltaGoal) {
+        store.updateSettings({ ltaGoal: n });
+        toast(`Yearly LTA goal set to ${n}`, { tone: 'success' });
+      }
+    } else setGoal(String(settings.ltaGoal));
+  };
+  const windows = [30, 60, 90, 180];
+  return (
+    <section className="config-section">
+      <h2>LTA settings</h2>
+      <div className="settings-list">
+        <SettingRow title="Yearly goal" hint="Long-term agreements the group aims to make each calendar year. Shown on the LTAs page and in Analytics.">
+          <div className="goal-input">
+            <input type="number" className="input" min={1} max={999} value={goal} aria-label="Yearly LTA goal" onChange={(e) => setGoal(e.target.value)} onBlur={commitGoal} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+            <span className="muted">LTAs per year</span>
+          </div>
+        </SettingRow>
+        <SettingRow title="Expiring soon" hint="An LTA ending within this window is flagged as expiring soon.">
+          <Segmented
+            label="Expiring soon window"
+            value={String(settings.ltaExpiringDays)}
+            onChange={(v) => store.updateSettings({ ltaExpiringDays: Number(v) })}
+            options={[...new Set([...windows, settings.ltaExpiringDays])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} days` }))}
+          />
+        </SettingRow>
+        <SettingRow title="Sample LTAs" hint="Fictional agreements included to show how LTAs look. Remove them before recording real ones; your own LTAs are kept.">
+          {samples ? (
+            <Button
+              icon={<IconTrash size={16} />}
+              onClick={() => {
+                const gone = store.removeSampleAgreements();
+                toast(`Removed ${gone.length} sample LTAs`, { action: { label: 'Undo', run: () => store.restoreAgreements(gone) } });
+              }}
+            >
+              Remove {samples} sample LTAs
+            </Button>
+          ) : (
+            <span className="muted">No sample LTAs</span>
+          )}
+        </SettingRow>
+      </div>
+    </section>
+  );
+}
+
 function AnalyticsSection() {
   const settings = useData((d) => d.settings);
   const localUser = useLocalUser();
@@ -831,7 +887,7 @@ function DataSection() {
       >
         <p className="prose">
           {shared && <b>Everyone using the shared workspace will see this reset. </b>}
-          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset. Update notes on the About page are kept. Download a backup first if you may need it. This cannot be undone.
+          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset, including the sample LTAs (LTAs you added are removed too). Update notes on the About page are kept. Download a backup first if you may need it. This cannot be undone.
         </p>
       </Modal>
       <Modal
@@ -848,7 +904,7 @@ function DataSection() {
           </>
         }
       >
-        <p className="prose">The backup contains {restore?.proposals.length} proposals{restore?.tasks ? `, ${restore.tasks.length} action items` : ''} and {restore?.employees.length} team members. Current data {shared ? 'for everyone in the shared workspace' : 'in this browser'} ({data.proposals.length} proposals) will be replaced.</p>
+        <p className="prose">The backup contains {restore?.proposals.length} proposals{restore?.tasks ? `, ${restore.tasks.length} action items` : ''}{restore?.agreements ? `, ${restore.agreements.length} LTAs` : ''} and {restore?.employees.length} team members. Current data {shared ? 'for everyone in the shared workspace' : 'in this browser'} ({data.proposals.length} proposals) will be replaced.</p>
       </Modal>
     </section>
   );

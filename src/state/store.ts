@@ -6,6 +6,8 @@ import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/n
 import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
   ActionTask,
+  Agreement,
+  LtaPerson,
   Activity,
   ActivityType,
   AppData,
@@ -29,6 +31,8 @@ import type {
   UpdateNote,
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
+import { seedAgreements } from '../data/seedAgreements';
+import { parsePartNumbers, personKey } from '../domain/lta';
 import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
 
 /**
@@ -55,7 +59,7 @@ interface StoreState {
   online: number;
 }
 
-const ALL_COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
+const ALL_COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
 
 /** The person using this browser. Stored per device so shared settings never overwrite it. */
 const USER_KEY = 'bp-tracker:user';
@@ -130,7 +134,7 @@ type Listener = () => void;
 
 function emptyData(): AppData {
   return {
-    employees: [], categories: [], tags: [], proposals: [], tasks: [],
+    employees: [], categories: [], tags: [], proposals: [], tasks: [], agreements: [],
     scoringVersions: [defaultScoringConfig(now())],
     settings: { ...DEFAULT_SETTINGS },
     meta: { schemaVersion: SCHEMA_VERSION, seededAt: now(), seedAnchor: todayISO(), seed: 0 },
@@ -195,6 +199,12 @@ class Store {
     data = normalizeData(data);
     this.state = { ...this.state, data, ready: true, storageLabel: repo.label, live: repo.status?.() ?? 'local' };
     this.emit();
+    // Workspaces from before LTAs existed get the sample agreements once.
+    if (!data.meta.ltaSamples) {
+      const have = new Set(data.agreements.map((a) => a.id));
+      const samples = seedAgreements(todayISO(), data.employees).filter((a) => !have.has(a.id));
+      this.commit({ agreements: [...data.agreements, ...samples], meta: { ...data.meta, ltaSamples: true } });
+    }
   }
 
   /** Records changed by another user. Local edits not yet sent win over incoming versions. */
@@ -896,6 +906,59 @@ class Store {
 
   /* ───────────── custom columns ───────────── */
 
+  /* ───────────── long-term agreements ───────────── */
+
+  get agreements(): Agreement[] {
+    return this.state.data.agreements;
+  }
+
+  /** Add (no id) or replace (id) an LTA. Returns its id. */
+  saveAgreement(input: Omit<Agreement, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'source'> & { id?: string }): string {
+    const list = this.state.data.agreements;
+    const prev = input.id ? list.find((a) => a.id === input.id) : undefined;
+    const ownerKey = personKey(input.owner);
+    const seen = new Set([ownerKey]);
+    const clean = (p: LtaPerson): LtaPerson => ({ employeeId: p.employeeId, name: p.name.trim() });
+    const collaborators = input.collaborators.map(clean).filter((p) => p.name && !seen.has(personKey(p)) && seen.add(personKey(p)));
+    const at = now();
+    const rec: Agreement = {
+      id: prev?.id ?? uid('lta'),
+      supplier: input.supplier.trim(),
+      partNumbers: parsePartNumbers(input.partNumbers.join('\n')),
+      owner: clean(input.owner),
+      collaborators,
+      signedDate: input.signedDate,
+      expiresDate: input.expiresDate || null,
+      fileRef: input.fileRef.trim(),
+      notes: input.notes.trim(),
+      createdAt: prev?.createdAt ?? at,
+      updatedAt: at,
+      createdBy: prev?.createdBy ?? this.actor(),
+      source: prev?.source ?? 'user',
+    };
+    this.commit({ agreements: prev ? list.map((a) => (a.id === rec.id ? rec : a)) : [...list, rec] });
+    return rec.id;
+  }
+
+  removeAgreement(id: string): Agreement | null {
+    const gone = this.state.data.agreements.find((a) => a.id === id) ?? null;
+    if (gone) this.commit({ agreements: this.state.data.agreements.filter((a) => a.id !== id) });
+    return gone;
+  }
+
+  /** Remove every sample LTA (the team's own entries stay). Returns them for Undo. */
+  removeSampleAgreements(): Agreement[] {
+    const gone = this.state.data.agreements.filter((a) => a.source === 'seed');
+    if (gone.length) this.commit({ agreements: this.state.data.agreements.filter((a) => a.source !== 'seed') });
+    return gone;
+  }
+
+  restoreAgreements(list: Agreement[]) {
+    const have = new Set(this.state.data.agreements.map((a) => a.id));
+    const back = list.filter((a) => !have.has(a.id));
+    if (back.length) this.commit({ agreements: [...this.state.data.agreements, ...back] });
+  }
+
   get customColumns(): CustomColumn[] {
     return this.state.data.settings.customColumns;
   }
@@ -1003,6 +1066,8 @@ class Store {
     this.undoStack = [];
     // Backups made before update notes existed keep the notes already here.
     if (!data.settings?.updateNotes) data = { ...data, settings: { ...data.settings, updateNotes: this.updateNotes } };
+    // Backups made before LTAs existed keep the LTAs already here (and don't bring samples back).
+    if (!data.agreements) data = { ...data, agreements: this.state.data.agreements, meta: { ...data.meta, ltaSamples: true } };
     const full: AppData = { ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
     if (this.repo?.replace) {
       this.state = { ...this.state, data: full, canUndo: false };

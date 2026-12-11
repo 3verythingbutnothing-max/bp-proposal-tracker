@@ -14,10 +14,17 @@ export function normalizeProposal(p: Proposal): Proposal {
 }
 
 export function normalizeSettings(s: Settings): Settings {
-  if (s && Array.isArray(s.customColumns) && Array.isArray(s.updateNotes)) return s;
-  return { ...DEFAULT_SETTINGS, ...s, customColumns: s?.customColumns ?? [], updateNotes: s?.updateNotes ?? DEFAULT_SETTINGS.updateNotes };
+  if (s && Array.isArray(s.customColumns) && Array.isArray(s.updateNotes) && typeof s.ltaGoal === 'number' && typeof s.ltaExpiringDays === 'number') return s;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...s,
+    customColumns: s?.customColumns ?? [],
+    updateNotes: s?.updateNotes ?? DEFAULT_SETTINGS.updateNotes,
+    ltaGoal: typeof s?.ltaGoal === 'number' ? s.ltaGoal : DEFAULT_SETTINGS.ltaGoal,
+    ltaExpiringDays: typeof s?.ltaExpiringDays === 'number' ? s.ltaExpiringDays : DEFAULT_SETTINGS.ltaExpiringDays,
+  };
 }
 
 export function normalizeData(data: AppData): AppData {
-  return { ...data, tasks: data.tasks ?? [], settings: normalizeSettings(data.settings), proposals: data.proposals.map(normalizeProposal) };
+  return { ...data, tasks: data.tasks ?? [], agreements: data.agreements ?? [], settings: normalizeSettings(data.settings), proposals: data.proposals.map(normalizeProposal) };
 }

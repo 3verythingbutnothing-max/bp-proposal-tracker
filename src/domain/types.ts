@@ -203,6 +203,38 @@ export interface Proposal {
   source: 'seed' | 'user' | 'import';
 }
 
+/**
+ * Someone on a long-term agreement. Teammates carry their employee id (so renames follow);
+ * people outside the team are a name only. `name` is always filled, as a readable snapshot.
+ */
+export interface LtaPerson {
+  employeeId: string | null;
+  name: string;
+}
+
+/**
+ * A long-term agreement (LTA) with a supplier. Only the record and where the signed agreement is
+ * kept are tracked here; the agreement file itself is never stored in this app.
+ */
+export interface Agreement {
+  id: string;
+  supplier: string;
+  partNumbers: string[];
+  owner: LtaPerson;
+  collaborators: LtaPerson[];
+  /** Date the agreement was made (counts toward the yearly goal). */
+  signedDate: ISODate;
+  /** Optional end date; past it the agreement shows as expired. */
+  expiresDate: ISODate | null;
+  /** Link or folder path to where the agreement is saved. */
+  fileRef: string;
+  notes: string;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+  createdBy: string;
+  source: 'seed' | 'user';
+}
+
 export type CustomColumnType = 'text' | 'number' | 'date' | 'select' | 'checkbox';
 export type CustomValue = string | number | boolean | null;
 
@@ -307,6 +339,10 @@ export interface Settings {
   customColumns: CustomColumn[];
   /** Release notes shown on the About page, editable in the app. */
   updateNotes: UpdateNote[];
+  /** Long-term agreements the team aims to sign each calendar year. */
+  ltaGoal: number;
+  /** An LTA ending within this many days shows as expiring soon. */
+  ltaExpiringDays: number;
 }
 
 /** One entry on the About page. In `body`, lines starting with "-" become bullets. */
@@ -327,6 +363,8 @@ export interface AppMeta {
   /** Anchor date used by the deterministic generator. */
   seedAnchor: ISODate;
   seed: number;
+  /** Sample LTAs were added once (so deleting them all doesn't bring them back). */
+  ltaSamples?: boolean;
 }
 
 export interface AppData {
@@ -335,6 +373,7 @@ export interface AppData {
   tags: Tag[];
   proposals: Proposal[];
   tasks: ActionTask[];
+  agreements: Agreement[];
   /** All complexity configuration versions; the highest version is active. */
   scoringVersions: ComplexityConfig[];
   settings: Settings;

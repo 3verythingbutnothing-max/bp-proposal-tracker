@@ -28,6 +28,7 @@ const KEYED: Record<string, string> = {
   tags: 'id',
   proposals: 'id',
   tasks: 'id',
+  agreements: 'id',
   scoringVersions: 'version',
 };
 const SINGLE = ['settings', 'meta'];

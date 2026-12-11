@@ -8,6 +8,7 @@ import { openRecords } from '../../state/ui';
 import { BarChart, Donut, LineChart, Legend } from '../../ui/charts';
 import { Avatar, Segmented, Select } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
+import { TeamLtaSection } from './LtaAnalytics';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, MiniDonut, NoData, OnTimeDonut, Panel, SectionTitle, Swatch } from './shared';
 
 const TIER_CODES: TierCode[] = ['C1', 'C2', 'C3', 'C4', 'C5'];
@@ -244,6 +245,8 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
           <ComplexityMix done={done} employees={contributingEmps} s={s} rec={rec} />
         </>
       )}
+
+      <TeamLtaSection scope={scope} />
 
       <Trends scope={scope} />
     </div>

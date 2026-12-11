@@ -11,6 +11,9 @@ function oldServerData(): AppData {
   const s = d.settings as Partial<Settings>;
   delete s.customColumns;
   delete s.updateNotes;
+  // Saved before LTAs existed: no agreements, no sample flag.
+  delete (d as Partial<AppData>).agreements;
+  delete d.meta.ltaSamples;
   return d;
 }
 
@@ -67,5 +70,18 @@ describe('live settings on a workspace saved by an older version', () => {
     receive(old);
     receive({ ...store.data.settings, density: 'comfortable' });
     expect(store.data.settings.density).toBe('comfortable');
+  });
+});
+
+describe('LTAs on a workspace saved before they existed', () => {
+  it('the first browser adds the samples once and sends them; LTAs from others arrive live', async () => {
+    await store.flush();
+    const sent = posted.filter((o) => o.c === 'agreements');
+    expect(sent.length).toBe(store.agreements.length);
+    expect(sent.length).toBeGreaterThan(20);
+    expect((posted.filter((o) => o.c === 'meta').at(-1)!.v as AppData['meta']).ltaSamples).toBe(true);
+    const theirs = { ...store.agreements[0], id: 'lta-x', supplier: 'From someone else' };
+    FakeSocket.last.onmessage!({ data: JSON.stringify({ t: 'ops', from: 'someone-else', ops: [{ c: 'agreements', id: 'lta-x', v: theirs }] }) });
+    expect(store.agreements.find((a) => a.id === 'lta-x')?.supplier).toBe('From someone else');
   });
 });

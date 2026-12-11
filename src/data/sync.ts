@@ -22,10 +22,11 @@ const KEYED: Partial<Record<Collection, string>> = {
   tags: 'id',
   proposals: 'id',
   tasks: 'id',
+  agreements: 'id',
   scoringVersions: 'version',
 };
 const SINGLE: Collection[] = ['settings', 'meta'];
-const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'scoringVersions', 'settings', 'meta'];
+const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
 
 const clientId = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 12);
 
