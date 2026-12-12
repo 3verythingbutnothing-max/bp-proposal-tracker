@@ -197,6 +197,23 @@ export const FIRST_UPDATE_NOTE: UpdateNote = {
   author: '',
 };
 
+export const LTA_UPDATE_NOTE: UpdateNote = {
+  id: 'note-v0-2',
+  version: 'v0.2',
+  date: '2026-12-12',
+  title: 'Long-term agreements (LTAs)',
+  body: [
+    'LTAs can now be tracked here, ready for next year.',
+    '- New LTAs page: supplier, part numbers, owner, collaborators, date made and an optional expiration date',
+    '- Owners and collaborators are teammates or Supply Chain Project Managers',
+    '- A link or folder path shows where each agreement is saved; the agreement itself is not stored here',
+    '- Expired and expiring-soon LTAs are flagged',
+    '- Team and individual analytics show LTAs made, with progress toward the yearly goal of 15',
+    '- The goal and the expiring-soon window can be changed in Configuration',
+  ].join('\n'),
+  author: '',
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   leadTimeUnit: 'calendar',
   holidays: [],
@@ -208,7 +225,7 @@ export const DEFAULT_SETTINGS: Settings = {
   simulatedUser: 'Demo User',
   density: 'comfortable',
   customColumns: [],
-  updateNotes: [FIRST_UPDATE_NOTE],
+  updateNotes: [LTA_UPDATE_NOTE, FIRST_UPDATE_NOTE],
   ltaGoal: 15,
   ltaExpiringDays: 90,
 };

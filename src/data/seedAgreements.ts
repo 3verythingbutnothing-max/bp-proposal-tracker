@@ -4,7 +4,7 @@ import type { Agreement, Employee, ISODate, LtaPerson } from '../domain/types';
 
 /**
  * Sample long-term agreements, generated relative to the anchor date. Every supplier, part number,
- * person outside the team and file location is fictional. Ids are fixed so two browsers adding the
+ * Supply Chain Project Manager and file location is fictional. Ids are fixed so two browsers adding the
  * samples at the same moment produce the same records instead of duplicates.
  */
 
@@ -13,10 +13,10 @@ const SUPPLIERS = [
   'Corvane Plastics', 'Merrow Thermal Systems', 'Ashgrove Optics', 'Penrith Gear & Drive', 'Tallis Circuit Assembly',
   'Wexford Seals & Gaskets', 'Ridgeline Metal Finishing', 'Osprey Connector Co.', 'Kestrel Wire Harness', 'Marlow Bearing Supply',
 ];
-const OUTSIDE: LtaPerson[] = [
-  { employeeId: null, name: 'Morgan R. (Supply Chain)' },
-  { employeeId: null, name: 'Priya S. (Program Office)' },
-  { employeeId: null, name: 'Dana K. (Quality)' },
+const SCPMS: LtaPerson[] = [
+  { employeeId: null, name: 'Morgan R.' },
+  { employeeId: null, name: 'Priya S.' },
+  { employeeId: null, name: 'Dana K.' },
 ];
 const NOTES = [
   'Pricing held for the full term; annual review in Q1.',
@@ -27,7 +27,7 @@ const NOTES = [
   '',
 ];
 
-/** [year offset, month, day, supplier, owner, collaborators, term in years or null]. Owners 0–2 are teammates, 3+ are outside the team. */
+/** [year offset, month, day, supplier, owner, collaborators, term in years or null]. Owners 0–2 are teammates, 3+ are Supply Chain PMs. */
 type Row = [number, number, number, number, number, number[], number | null];
 const ROWS: Row[] = [
   // Three years back: mostly expired by now.
@@ -58,7 +58,7 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
   const team = [...employees].filter((e) => e.active).sort((a, b) => a.order - b.order);
   const person = (i: number): LtaPerson => {
     const e = team[i];
-    return i < 3 && e ? { employeeId: e.id, name: e.displayName } : OUTSIDE[(i - 3 + OUTSIDE.length * 3) % OUTSIDE.length];
+    return i < 3 && e ? { employeeId: e.id, name: e.displayName } : SCPMS[(i - 3 + SCPMS.length * 3) % SCPMS.length];
   };
   const year = Number(anchor.slice(0, 4));
   const out: Agreement[] = [];

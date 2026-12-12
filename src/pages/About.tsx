@@ -38,7 +38,7 @@ export function About() {
           <h3>Sample data</h3>
           <div className="prose">
             <p>This application contains synthetic demonstration data and is not an officially deployed Leonardo DRS system. It is not approved, deployed, or endorsed by Leonardo DRS.</p>
-            <p>All proposal records, B&amp;P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
+            <p>All proposal records, long-term agreements, suppliers, B&amp;P numbers, part numbers, performance metrics, assignments, and associated business information are fictional and intended solely to demonstrate potential functionality.</p>
           </div>
           <h3>Where data is stored</h3>
           <div className="prose">

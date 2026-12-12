@@ -30,6 +30,15 @@ export function personName(p: LtaPerson, empById: Map<string, Employee>): string
   return (p.employeeId && empById.get(p.employeeId)?.displayName) || p.name;
 }
 
+/** LTAs are tracked for the team and for Supply Chain Project Managers; nobody else. */
+export const SCPM_LABEL = 'Supply Chain Project Manager';
+export const SCPM_SHORT = 'Supply Chain PM';
+
+/** Anyone who isn't on the team is a Supply Chain Project Manager. */
+export function isScpm(p: LtaPerson): boolean {
+  return !p.employeeId;
+}
+
 export function fromEmployee(e: Employee): LtaPerson {
   return { employeeId: e.id, name: e.displayName };
 }
@@ -99,7 +108,7 @@ export interface PersonTally {
   collaborated: number;
 }
 
-/** LTAs per person: as owner and as collaborator. Teammates first (team order), then others by count. */
+/** LTAs per person: as owner and as collaborator. Teammates first (team order), then Supply Chain PMs by count. */
 export function tallyPeople(list: Agreement[], employees: Employee[]): PersonTally[] {
   const m = new Map<string, PersonTally>();
   const bump = (p: LtaPerson, field: 'owned' | 'collaborated') => {

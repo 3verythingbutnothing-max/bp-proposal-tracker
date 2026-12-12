@@ -1,5 +1,5 @@
-import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
-import type { AppData, Proposal, Settings } from '../domain/types';
+import { normalizeAgreement, normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
+import type { Agreement, AppData, Proposal, Settings } from '../domain/types';
 import type { Collection, DataRepository, LiveHandlers, LiveStatus, RemoteOp } from './repository';
 
 /**
@@ -35,6 +35,7 @@ function normalizeOp(op: RemoteOp): RemoteOp {
   if (op.v == null) return op;
   if (op.c === 'settings') return { ...op, v: normalizeSettings(op.v as Settings) };
   if (op.c === 'proposals') return { ...op, v: normalizeProposal(op.v as Proposal) };
+  if (op.c === 'agreements') return { ...op, v: normalizeAgreement(op.v as Agreement) };
   return op;
 }
 

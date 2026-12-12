@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDate } from '../domain/dates';
-import { goalProgress, involves, ltaStatus, personKey, personName, type LtaStatus } from '../domain/lta';
+import { goalProgress, involves, isScpm, ltaStatus, personKey, personName, SCPM_SHORT, type LtaStatus } from '../domain/lta';
 import type { Agreement } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useToday } from '../state/store';
@@ -47,7 +47,7 @@ export function Ltas() {
   const peopleOptions = useMemo(() => {
     const m = new Map<string, { value: string; label: string; color?: string }>();
     for (const e of L.employees) m.set(`emp:${e.id}`, { value: `emp:${e.id}`, label: e.displayName, color: e.color });
-    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!m.has(personKey(p))) m.set(personKey(p), { value: personKey(p), label: p.name, color: '#7B8490' });
+    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!m.has(personKey(p))) m.set(personKey(p), { value: personKey(p), label: isScpm(p) ? `${p.name} (${SCPM_SHORT})` : p.name, color: '#7B8490' });
     return [...m.values()];
   }, [agreements, L.employees]);
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { diffDays, fmtDate, todayISO } from '../domain/dates';
-import { fromEmployee, isLink, LTA_STATUS_LABEL, ltaStatus, parsePartNumbers, personKey, personName, TERM_PRESETS, termEnd, type LtaStatus } from '../domain/lta';
+import { fromEmployee, isLink, isScpm, LTA_STATUS_LABEL, ltaStatus, parsePartNumbers, personKey, personName, SCPM_LABEL, SCPM_SHORT, TERM_PRESETS, termEnd, type LtaStatus } from '../domain/lta';
 import type { Agreement, Employee, LtaPerson } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useStore, useToday } from '../state/store';
@@ -9,31 +9,35 @@ import { IconCopy, IconExternal, IconPlus, IconTrash } from './icons';
 import { Avatar, Button, Field, Modal, cx } from './primitives';
 import { DateInput } from './ProposalDrawer';
 
-const OUTSIDE_COLOR = '#7B8490';
+const SCPM_COLOR = '#7B8490';
 
 function initials(name: string) {
   const words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
 }
 
-/** Teammates use their avatar; people outside the team get a neutral one with their initials. */
+/** Teammates use their avatar; Supply Chain Project Managers get a neutral one with their initials. */
 export function PersonAvatar({ person, size = 24, ring }: { person: LtaPerson; size?: number; ring?: boolean }) {
   const L = useLookups();
   const emp = person.employeeId ? L.empById.get(person.employeeId) : undefined;
   if (emp) return <Avatar employee={emp} size={size} ring={ring} />;
   return (
-    <span className={cx('avatar avatar-outside', ring && 'avatar-ring')} style={{ width: size, height: size, background: OUTSIDE_COLOR, fontSize: Math.round(size * 0.38) }} aria-hidden="true">
+    <span className={cx('avatar avatar-scpm', ring && 'avatar-ring')} style={{ width: size, height: size, background: SCPM_COLOR, fontSize: Math.round(size * 0.38) }} aria-hidden="true">
       {initials(person.name)}
     </span>
   );
 }
 
-export function PersonName({ person, size = 22 }: { person: LtaPerson; size?: number }) {
+/** `role` adds "Supply Chain PM" beside people who aren't on the team. */
+export function PersonName({ person, size = 22, role }: { person: LtaPerson; size?: number; role?: boolean }) {
   const L = useLookups();
   return (
     <span className="emp-name">
       <PersonAvatar person={person} size={size} />
-      <span className="lta-person-name">{personName(person, L.empById)}</span>
+      <span className="lta-person-name" title={isScpm(person) ? `${person.name}, ${SCPM_LABEL}` : undefined}>
+        {personName(person, L.empById)}
+      </span>
+      {role && isScpm(person) && <span className="muted small">{SCPM_SHORT}</span>}
     </span>
   );
 }
@@ -41,7 +45,7 @@ export function PersonName({ person, size = 22 }: { person: LtaPerson; size?: nu
 export function PeopleStack({ people, size = 22 }: { people: LtaPerson[]; size?: number }) {
   const L = useLookups();
   if (!people.length) return <span className="muted">—</span>;
-  const names = people.map((p) => personName(p, L.empById)).join(', ');
+  const names = people.map((p) => personName(p, L.empById) + (isScpm(p) ? ` (${SCPM_SHORT})` : '')).join(', ');
   return (
     <span className="collab-stack" data-tip={names} aria-label={names}>
       {people.map((p) => (
@@ -93,8 +97,8 @@ export function FileRef({ value, compact }: { value: string; compact?: boolean }
 }
 
 /**
- * Choose people from the team or add someone outside it. Outside names already used on other
- * LTAs are offered again so the same person is spelled the same way.
+ * Choose teammates or Supply Chain Project Managers, the only other people LTAs are tracked for.
+ * Managers already on other LTAs are offered again so the same person is spelled the same way.
  */
 export function PersonPicker({ value, onChange, single, exclude = [], label }: { value: LtaPerson[]; onChange: (v: LtaPerson[]) => void; single?: boolean; exclude?: LtaPerson[]; label: string }) {
   const L = useLookups();
@@ -102,16 +106,16 @@ export function PersonPicker({ value, onChange, single, exclude = [], label }: {
   const [name, setName] = useState('');
   const chosen = new Set(value.map(personKey));
   const excluded = new Set(exclude.map(personKey));
-  const outsideUsed = useMemo(() => {
+  const scpms = useMemo(() => {
     const m = new Map<string, LtaPerson>();
-    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!p.employeeId) m.set(personKey(p), p);
+    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (isScpm(p)) m.set(personKey(p), p);
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [agreements]);
-  const options: LtaPerson[] = [
-    ...L.employees.filter((e) => e.active || chosen.has(`emp:${e.id}`)).map(fromEmployee),
-    ...outsideUsed,
-    ...value.filter((p) => !p.employeeId && !outsideUsed.some((o) => personKey(o) === personKey(p))),
-  ].filter((p) => !excluded.has(personKey(p)));
+  const available = (p: LtaPerson) => !excluded.has(personKey(p));
+  const groups = [
+    { label: 'Team', people: L.employees.filter((e) => e.active || chosen.has(`emp:${e.id}`)).map(fromEmployee).filter(available) },
+    { label: `${SCPM_LABEL}s`, people: [...scpms, ...value.filter((p) => isScpm(p) && !scpms.some((o) => personKey(o) === personKey(p)))].filter(available) },
+  ];
 
   const toggle = (p: LtaPerson) => {
     const k = personKey(p);
@@ -122,7 +126,7 @@ export function PersonPicker({ value, onChange, single, exclude = [], label }: {
     const n = name.trim().replace(/\s+/g, ' ');
     if (!n) return;
     const emp = L.employees.find((e) => e.displayName.toLowerCase() === n.toLowerCase() || e.fullName.toLowerCase() === n.toLowerCase());
-    const p: LtaPerson = emp ? fromEmployee(emp) : outsideUsed.find((o) => o.name.toLowerCase() === n.toLowerCase()) ?? { employeeId: null, name: n };
+    const p: LtaPerson = emp ? fromEmployee(emp) : scpms.find((o) => o.name.toLowerCase() === n.toLowerCase()) ?? { employeeId: null, name: n };
     if (excluded.has(personKey(p))) {
       toast(single ? 'That person is already a collaborator.' : 'That person is the owner.', { tone: 'error' });
       return;
@@ -133,26 +137,34 @@ export function PersonPicker({ value, onChange, single, exclude = [], label }: {
 
   return (
     <div className="person-picker">
-      <div className="emp-choice collab-choice" role="group" aria-label={label}>
-        {options.map((p) => {
-          const k = personKey(p);
-          const on = chosen.has(k);
-          const emp = p.employeeId ? L.empById.get(p.employeeId) : undefined;
-          return (
-            <button key={k} type="button" aria-pressed={on} className={cx('emp-option', on && 'is-on', !emp && 'is-outside')} style={{ ['--emp' as string]: emp?.color ?? OUTSIDE_COLOR }} onClick={() => toggle(p)}>
-              <PersonAvatar person={p} size={24} />
-              {personName(p, L.empById)}
-            </button>
-          );
-        })}
-      </div>
+      {groups.map(
+        (g) =>
+          g.people.length > 0 && (
+            <div key={g.label} className="person-group" role="group" aria-label={`${label}: ${g.label}`}>
+              <span className="person-group-label">{g.label}</span>
+              <div className="emp-choice collab-choice">
+                {g.people.map((p) => {
+                  const k = personKey(p);
+                  const on = chosen.has(k);
+                  const emp = p.employeeId ? L.empById.get(p.employeeId) : undefined;
+                  return (
+                    <button key={k} type="button" aria-pressed={on} className={cx('emp-option', on && 'is-on', !emp && 'is-scpm')} style={{ ['--emp' as string]: emp?.color ?? SCPM_COLOR }} onClick={() => toggle(p)}>
+                      <PersonAvatar person={p} size={24} />
+                      {personName(p, L.empById)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ),
+      )}
       <div className="person-add">
         <input
           className="input input-sm"
           value={name}
           maxLength={60}
-          placeholder="Someone outside the team? Type a name"
-          aria-label={`Add ${label.toLowerCase()} by name`}
+          placeholder={`Add a ${SCPM_SHORT}`}
+          aria-label={`${label}: add a ${SCPM_LABEL} by name`}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -258,7 +270,7 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
             <textarea className={cx('input mono', tried && !partList.length && 'is-invalid')} rows={2} value={parts} maxLength={4000} placeholder="e.g. SYN-12345-01" onChange={(e) => setParts(e.target.value)} />
           </Field>
         </div>
-        <Field label="Owner" required hint="Counts toward this person's LTAs. Can be anyone, on the team or not.">
+        <Field label="Owner" required hint="Counts toward this person's LTAs. A teammate or a Supply Chain Project Manager.">
           <PersonPicker label="Owner" single value={owner} onChange={(v) => { setOwner(v); setCollabs((c) => c.filter((x) => !v.some((o) => personKey(o) === personKey(x)))); }} />
         </Field>
         <Field label="Collaborators" hint="Optional. Shown on their individual analytics as collaborations.">

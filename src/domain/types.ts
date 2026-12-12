@@ -205,7 +205,7 @@ export interface Proposal {
 
 /**
  * Someone on a long-term agreement. Teammates carry their employee id (so renames follow);
- * people outside the team are a name only. `name` is always filled, as a readable snapshot.
+ * Supply Chain Project Managers (the only people tracked from outside the team) are a name only. `name` is always filled, as a readable snapshot.
  */
 export interface LtaPerson {
   employeeId: string | null;

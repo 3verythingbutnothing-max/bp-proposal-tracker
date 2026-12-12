@@ -261,16 +261,16 @@ describe('not-tracked fields', () => {
 });
 
 describe('update notes', () => {
-  it('starts with v0.1 and adds, edits, removes and restores notes', async () => {
-    expect(store.updateNotes).toHaveLength(1);
-    expect(store.updateNotes[0].body).toContain('IPT Proposal Hub');
-    const id = store.saveUpdateNote({ version: ' v0.2 ', date: today, title: '', body: ' - Change ' });
-    expect(store.updateNotes[0]).toMatchObject({ id, version: 'v0.2', body: '- Change' });
+  it('starts with v0.2 and v0.1 and adds, edits, removes and restores notes', async () => {
+    expect(store.updateNotes.map((n) => n.version)).toEqual(['v0.2', 'v0.1']);
+    expect(store.updateNotes[1].body).toContain('IPT Proposal Hub');
+    const id = store.saveUpdateNote({ version: ' v0.3 ', date: today, title: '', body: ' - Change ' });
+    expect(store.updateNotes[0]).toMatchObject({ id, version: 'v0.3', body: '- Change' });
     store.saveUpdateNote({ ...store.updateNotes[0], body: 'Edited' });
-    expect(store.updateNotes).toHaveLength(2);
+    expect(store.updateNotes).toHaveLength(3);
     expect(store.updateNotes[0].body).toBe('Edited');
     const gone = store.removeUpdateNote(id)!;
-    expect(store.updateNotes).toHaveLength(1);
+    expect(store.updateNotes).toHaveLength(2);
     store.restoreUpdateNote(gone);
     // Notes describe the app, so resetting sample data or restoring an older backup keeps them.
     await store.resetDemo();

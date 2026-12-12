@@ -1454,8 +1454,10 @@ td .na-pill { vertical-align: middle; }
 .lta-file.is-path { color: var(--ink-2); font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; }
 .lta-foot-right { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; justify-content: flex-end; }
 .lta-cards { display: none; list-style: none; margin: 0; padding: 0; }
-.avatar-outside { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
-.emp-option.is-outside .avatar { background: #7b8490; }
+.avatar-scpm { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35); }
+.emp-option.is-scpm .avatar { background: #7b8490; }
+.person-group { display: grid; gap: 6px; }
+.person-group-label { font-size: 13px; color: var(--muted); }
 .person-picker { display: flex; flex-direction: column; gap: 10px; }
 .person-add { display: flex; gap: 8px; max-width: 460px; }
 .person-add .input { flex: 1; min-width: 0; }

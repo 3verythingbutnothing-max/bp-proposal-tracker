@@ -49,7 +49,7 @@ const receive = (settings: Partial<Settings>) => FakeSocket.last.onmessage!({ da
 
 describe('live settings on a workspace saved by an older version', () => {
   it('applies a column and a note added by someone else, and later edits keep them', async () => {
-    expect(store.updateNotes.map((n) => n.version)).toEqual(['v0.1']);
+    expect(store.updateNotes.map((n) => n.version)).toEqual(['v0.2', 'v0.1']);
     const col = { id: 'col-x', name: 'Customer', type: 'text' as const, options: [], categories: [], createdAt: '' };
     const note = { id: 'note-x', version: 'v0.2', date: '2026-12-09', title: '', body: 'Hi', author: 'Emily' };
     receive({ ...store.data.settings, customColumns: [col], updateNotes: [note] });

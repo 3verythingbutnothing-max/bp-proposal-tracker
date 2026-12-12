@@ -86,7 +86,7 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
             <DataTable
               head={['Person', 'Owner', 'Collaborator', 'Total']}
               rows={tally.map((t) => [
-                <PersonName key="p" person={t.person} />,
+                <PersonName key="p" person={t.person} role />,
                 t.owned || <span className="muted">0</span>,
                 t.collaborated || <span className="muted">0</span>,
                 <b key="t">{t.owned + t.collaborated}</b>,

@@ -1,3 +1,4 @@
+import { normalizeAgreement } from '../src/domain/normalize';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRepository } from '../src/data/repository';
 import { generateSeed } from '../src/data/seed';
@@ -8,7 +9,7 @@ import type { Agreement, AppData, LtaPerson } from '../src/domain/types';
 import { store } from '../src/state/store';
 
 const emily: LtaPerson = { employeeId: 'emp-emily', name: 'Emily' };
-const outside: LtaPerson = { employeeId: null, name: 'Morgan R. (Supply Chain)' };
+const scpm: LtaPerson = { employeeId: null, name: 'Morgan R.' };
 const lta = (signedDate: string, expiresDate: string | null = null, extra: Partial<Agreement> = {}): Agreement => ({
   id: `t-${signedDate}-${Math.random()}`, supplier: 'Test', partNumbers: ['P-1'], owner: emily, collaborators: [], signedDate, expiresDate,
   fileRef: '', notes: '', createdAt: '', updatedAt: '', createdBy: '', source: 'user', ...extra,
@@ -39,10 +40,10 @@ describe('LTA rules', () => {
   });
 
   it('counts owners and collaborators per person, teammates first', () => {
-    const list = [lta('2026-01-01', null, { owner: outside, collaborators: [emily] }), lta('2026-02-01')];
+    const list = [lta('2026-01-01', null, { owner: scpm, collaborators: [emily] }), lta('2026-02-01')];
     const t = tallyPeople(list, DEFAULT_EMPLOYEES);
     expect(t[0]).toMatchObject({ key: 'emp:emp-emily', owned: 1, collaborated: 1 });
-    expect(t[1]).toMatchObject({ key: 'name:morgan r. (supply chain)', owned: 1, collaborated: 0 });
+    expect(t[1]).toMatchObject({ key: 'name:morgan r.', owned: 1, collaborated: 0 });
   });
 
   it('cleans part numbers', () => {
@@ -66,9 +67,9 @@ describe('LTAs in the store', () => {
   });
 
   it('adds, edits and removes LTAs; the owner is never also a collaborator', () => {
-    const id = store.saveAgreement({ supplier: ' Acme ', partNumbers: ['X-1', 'x-1', 'Y-2'], owner: emily, collaborators: [emily, outside, outside], signedDate: '2026-12-01', expiresDate: null, fileRef: ' S:\\LTAs\\a.pdf ', notes: '' });
+    const id = store.saveAgreement({ supplier: ' Acme ', partNumbers: ['X-1', 'x-1', 'Y-2'], owner: emily, collaborators: [emily, scpm, scpm], signedDate: '2026-12-01', expiresDate: null, fileRef: ' S:\\LTAs\\a.pdf ', notes: '' });
     const a = store.agreements.find((x) => x.id === id)!;
-    expect(a).toMatchObject({ supplier: 'Acme', partNumbers: ['X-1', 'Y-2'], collaborators: [outside], fileRef: 'S:\\LTAs\\a.pdf', source: 'user' });
+    expect(a).toMatchObject({ supplier: 'Acme', partNumbers: ['X-1', 'Y-2'], collaborators: [scpm], fileRef: 'S:\\LTAs\\a.pdf', source: 'user' });
     store.saveAgreement({ ...a, supplier: 'Acme Corp' });
     expect(store.agreements.filter((x) => x.id === id)).toHaveLength(1);
     expect(store.agreements.find((x) => x.id === id)!.supplier).toBe('Acme Corp');
@@ -109,5 +110,14 @@ describe('LTAs in the store', () => {
     delete backup.agreements;
     store.replaceAll(backup as AppData);
     expect(store.agreements.some((a) => a.id === id)).toBe(true);
+  });
+});
+
+describe('sample people from before LTAs were limited to Supply Chain PMs', () => {
+  it('drops the old department names and leaves every other record untouched', () => {
+    const old = lta('2026-01-01', null, { owner: { employeeId: null, name: 'Dana K. (Quality)' }, collaborators: [emily, { employeeId: null, name: 'Priya S. (Program Office)' }], createdBy: 'Dana K. (Quality)' });
+    expect(normalizeAgreement(old)).toMatchObject({ owner: { name: 'Dana K.' }, collaborators: [emily, { employeeId: null, name: 'Priya S.' }], createdBy: 'Dana K.' });
+    const fine = lta('2026-01-01', null, { owner: scpm });
+    expect(normalizeAgreement(fine)).toBe(fine);
   });
 });
