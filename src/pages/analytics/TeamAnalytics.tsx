@@ -9,6 +9,7 @@ import { BarChart, Donut, LineChart, Legend } from '../../ui/charts';
 import { Avatar, Segmented, Select } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
 import { TeamLtaSection } from './LtaAnalytics';
+import { GoalSwitch, LtaGoalCell, TeamLtaKpi, TeamLtaPanel } from './LtaGoal';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, MiniDonut, NoData, OnTimeDonut, Panel, SectionTitle, Swatch } from './shared';
 
 const TIER_CODES: TierCode[] = ['C1', 'C2', 'C3', 'C4', 'C5'];
@@ -38,10 +39,11 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
 
   return (
     <div className="stack-xl">
-      <section className="kpi-strip kpi-strip-7" aria-label="Team KPIs">
+      <section className="kpi-strip kpi-strip-8" aria-label="Team KPIs">
         <KpiTile label="Completed proposals" value={s.completed} delta={<Delta cur={s.completed} prev={cmp.prev?.completed} kind="count" betterWhen="neutral" label={cmp.label} />} sub={`${s.completed - s.refreshes} originals · ${s.refreshes} refreshes`} onClick={() => rec('Completed proposals', done)} />
         <KpiTile label="On-time delivery" value={fmtPct(s.onTime.rate)} delta={<Delta cur={s.onTime.rate} prev={cmp.prev?.onTime.rate} kind="pct" label={cmp.label} />} sub={`Raw ${fmtPct(s.onTime.rawRate)} · ${s.onTime.viaException} by exception`} onClick={() => document.getElementById('sec-otd')?.scrollIntoView({ behavior: 'smooth' })} />
         <KpiTile label="First-pass accuracy" value={fmtPct(s.firstPass.rate)} delta={<Delta cur={s.firstPass.rate} prev={cmp.prev?.firstPass.rate} kind="pct" label={cmp.label} />} sub={`${s.firstPass.corrections} needed corrections`} onClick={() => rec('Corrections required', done.filter((r) => r.p.firstPass.status === 'corrections'))} />
+        <TeamLtaKpi scope={scope} />
         <KpiTile
           label="Shared proposals"
           value={
@@ -59,9 +61,12 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
       </section>
 
       {s.completed === 0 ? (
-        <Panel title="No completed proposals">
-          <NoData>Nothing was completed in this period with the current filters. Choose another month, YTD, or clear filters.</NoData>
-        </Panel>
+        <>
+          <Panel title="No completed proposals">
+            <NoData>Nothing was completed in this period with the current filters. Choose another month, YTD, or clear filters.</NoData>
+          </Panel>
+          <TeamLtaPanel scope={scope} onEmployee={onEmployee} />
+        </>
       ) : (
         <>
           <div className="grid-2">
@@ -171,17 +176,26 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
             </div>
           </Panel>
 
-          <div className="grid-2">
+          <div className="grid-majors">
             <Panel title="On-time delivery" id="sec-otd">
               <OnTimeDonut s={s} rows={done} title="Team on-time delivery" />
             </Panel>
             <Panel title="First-pass accuracy" id="sec-fpa">
               <FirstPassDonut s={s} rows={done} title="Team first-pass accuracy" />
             </Panel>
+            <TeamLtaPanel scope={scope} onEmployee={onEmployee} />
           </div>
 
-          <Panel title="Individual performance comparison">
-            <ComparisonTable done={done} employees={contributingEmps} onEmployee={onEmployee} unit={unit} />
+          <Panel
+            title="Individual performance comparison"
+            actions={
+              <div className="labelled-switch">
+                <span className="muted small">LTAs against</span>
+                <GoalSwitch page="team" />
+              </div>
+            }
+          >
+            <ComparisonTable scope={scope} done={done} employees={contributingEmps} onEmployee={onEmployee} unit={unit} />
           </Panel>
 
           <Panel
@@ -275,7 +289,7 @@ export function CategoryBars({ counts, height = 220, label, onBar, format }: { c
   );
 }
 
-function ComparisonTable({ done, employees, onEmployee, unit }: { done: Row[]; employees: ReturnType<typeof useLookups>['employees']; onEmployee: (id: string) => void; unit: string }) {
+function ComparisonTable({ scope, done, employees, onEmployee, unit }: { scope: AnalyticsScope; done: Row[]; employees: ReturnType<typeof useLookups>['employees']; onEmployee: (id: string) => void; unit: string }) {
   const L = useLookups();
   return (
     <div className="table-scroll">
@@ -288,6 +302,7 @@ function ComparisonTable({ done, employees, onEmployee, unit }: { done: Row[]; e
             <th>Category mix</th>
             <th className="num">On-time</th>
             <th className="num">First-pass</th>
+            <th className="num" title={`LTAs owned in ${scope.year} that count toward the goal`}>LTAs ({scope.year})</th>
             <th className="num">Refreshes</th>
             <th className="num">Avg lead ({unit})</th>
             <th className="num">Avg complexity</th>
@@ -329,6 +344,9 @@ function ComparisonTable({ done, employees, onEmployee, unit }: { done: Row[]; e
                   </span>
                 </td>
                 <td className="num">
+                  <LtaGoalCell scope={scope} employeeId={e.id} />
+                </td>
+                <td className="num">
                   {s.refreshes} <span className="muted">({fmtPct(s.refreshRate, 0)})</span>
                 </td>
                 <td className="num">{fmtDays(s.lead.avg)}</td>
@@ -339,7 +357,7 @@ function ComparisonTable({ done, employees, onEmployee, unit }: { done: Row[]; e
           })}
         </tbody>
       </table>
-      <p className="muted small table-note">Listed in team order, not ranked. Read volume together with category mix and complexity — ten C5 proposals are not equivalent to ten C1 proposals. *Complexity points are a workload proxy, not a measure of labour hours or productivity.</p>
+      <p className="muted small table-note">Listed in team order, not ranked. Read volume together with category mix and complexity — ten C5 proposals are not equivalent to ten C1 proposals. LTAs cover the whole year, whatever period is selected, and are credited to the owner. *Complexity points are a workload proxy, not a measure of labour hours or productivity.</p>
     </div>
   );
 }

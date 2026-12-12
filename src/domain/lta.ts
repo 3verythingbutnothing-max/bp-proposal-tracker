@@ -1,5 +1,5 @@
 import { addDays, diffDays, isValidISO } from './dates';
-import type { Agreement, Employee, ISODate, LtaPerson, LtaRole } from './types';
+import type { Agreement, Employee, ISODate, LtaPerson, LtaRole, Settings } from './types';
 
 /**
  * Long-term agreement (LTA) rules shared by the LTAs page, Analytics and the store.
@@ -93,6 +93,28 @@ export function goalProgress(list: Agreement[], year: number, goal: number, toda
   const elapsed = asOf ? diffDays(start, asOf) + 1 : 0;
   const pace = goal * (elapsed / yearDays);
   return { signed, offGoal: made.length - signed, goal, pace, remaining: Math.max(0, goal - signed), ahead: signed - pace, complete: asOf === end, pct: goal > 0 ? signed / goal : null };
+}
+
+/** What each active teammate would need to make for the team to reach the yearly goal, rounded up. */
+export function evenShare(goal: number, employees: Employee[]): number {
+  return Math.max(1, Math.ceil(goal / Math.max(1, employees.filter((e) => e.active).length)));
+}
+
+/** A teammate's own yearly goal: the number set in Configuration, otherwise an even share. */
+export function personGoal(settings: Pick<Settings, 'ltaGoal' | 'ltaPersonGoals'>, employees: Employee[], employeeId: string): number {
+  return settings.ltaPersonGoals?.[employeeId] ?? evenShare(settings.ltaGoal, employees);
+}
+
+/** LTAs counted toward the goal in a year, per owner (by `personKey`). Adds up to the goal count. */
+export function goalByOwner(list: Agreement[], year: number): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const a of signedBetween(list, `${year}-01-01`, `${year}-12-31`)) if (countsTowardGoal(a)) m.set(personKey(a.owner), (m.get(personKey(a.owner)) ?? 0) + 1);
+  return m;
+}
+
+/** LTAs counted in a year, or with `samePoint` only up to today's month and day in that year. */
+export function signedByNow(list: Agreement[], year: number, today: ISODate, samePoint = false): number {
+  return signedBetween(list, `${year}-01-01`, samePoint ? `${year}${today.slice(4)}` : `${year}-12-31`).filter(countsTowardGoal).length;
 }
 
 /**

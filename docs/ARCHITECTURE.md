@@ -100,3 +100,4 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 
 Workspaces saved before LTAs existed get the sample LTAs once (`meta.ltaSamples` records that). Sample ids are fixed, so two browsers adding them at the same moment write the same records instead of duplicates. Only the location of a signed agreement is stored; files are never uploaded.
 
+LTA goals cover a calendar year, whatever period Analytics shows, and credit the owner only, so per-person counts add up to the goal count. Individual goals (`settings.ltaPersonGoals`, by employee id) fall back to an even share of the yearly goal, rounded up. Which goal Analytics shows is session state (`ltaGoalView` in `src/state/ui.ts`), kept apart from the other Analytics filters so switching redraws only the LTA parts.

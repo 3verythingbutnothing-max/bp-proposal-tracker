@@ -80,8 +80,10 @@ export function OffGoalChip() {
  * LTAs that count toward the goal, on a scale that runs past it so the goal has its own line.
  * The bar grows in when the page loads, like the charts.
  */
-export function GoalBar({ signed, goal, label }: { signed: number; goal: number; label: string }) {
-  const { max, ticks } = goalScale(goal, signed);
+export function GoalBar({ signed, goal, label, scale = true }: { signed: number; goal: number; label: string; scale?: boolean }) {
+  const { max: scaleMax, ticks } = goalScale(goal, signed);
+  // Without a printed scale the goal line sits at the same place on every bar, so a list lines up.
+  const max = scale ? scaleMax : Math.max((goal * 4) / 3, signed);
   const at = (n: number) => `${(n / max) * 100}%`;
   return (
     <div className="goal-bar">
@@ -89,19 +91,21 @@ export function GoalBar({ signed, goal, label }: { signed: number; goal: number;
         <span className={cx('goal-bar-fill', signed >= goal && 'is-done')} style={{ width: at(signed) }} />
         <span className="goal-bar-line" style={{ left: at(goal) }} />
       </div>
-      <div className="goal-bar-scale" aria-hidden="true">
-        {ticks
-          .filter((t) => Math.abs(t - goal) / max > 0.12)
-          .map((t) => (
-            <span key={t} className={cx(t === 0 && 'is-start', t === max && 'is-end')} style={{ left: at(t) }}>
-              {t}
-            </span>
-          ))}
-        <span className="is-goal" style={{ left: at(goal) }}>
-          <i>Goal </i>
-          {goal}
-        </span>
-      </div>
+      {scale && (
+        <div className="goal-bar-scale" aria-hidden="true">
+          {ticks
+            .filter((t) => Math.abs(t - goal) / max > 0.12)
+            .map((t) => (
+              <span key={t} className={cx(t === 0 && 'is-start', t === max && 'is-end')} style={{ left: at(t) }}>
+                {t}
+              </span>
+            ))}
+          <span className="is-goal" style={{ left: at(goal) }}>
+            <i>Goal </i>
+            {goal}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

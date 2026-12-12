@@ -347,6 +347,8 @@ export interface Settings {
   updateNotes: UpdateNote[];
   /** Long-term agreements the team aims to sign each calendar year. */
   ltaGoal: number;
+  /** Yearly goal per teammate, by employee id. Anyone not listed gets an even share of `ltaGoal`. */
+  ltaPersonGoals?: Record<string, number>;
   /** An LTA ending within this many days shows as expiring soon. */
   ltaExpiringDays: number;
 }

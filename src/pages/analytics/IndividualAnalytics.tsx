@@ -11,6 +11,7 @@ import { IconRefresh, IconSearch } from '../../ui/icons';
 import { Avatar, CategoryChip, Segmented, TierBadge, cx } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
 import { IndividualLtaSection } from './LtaAnalytics';
+import { PersonLtaKpi, PersonLtaPanel } from './LtaGoal';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, NoData, OnTimeDonut, Panel, Swatch } from './shared';
 import { CategoryBars, Trends } from './TeamAnalytics';
 
@@ -47,10 +48,11 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
           ))}
       </div>
 
-      <section className="kpi-strip kpi-strip-7" aria-label={`${emp?.displayName} KPIs`}>
+      <section className="kpi-strip kpi-strip-8" aria-label={`${emp?.displayName} KPIs`}>
         <KpiTile label="Completed" value={s.completed} delta={<Delta cur={s.completed} prev={cmp.prev?.completed} kind="count" betterWhen="neutral" label={cmp.label} />} sub={`${s.completed - s.shared} solo · ${s.shared} shared`} onClick={() => rec('completed', done)} />
         <KpiTile label="On-time delivery" value={fmtPct(s.onTime.rate)} delta={<Delta cur={s.onTime.rate} prev={cmp.prev?.onTime.rate} kind="pct" label={cmp.label} />} sub={`Raw ${fmtPct(s.onTime.rawRate)}`} />
         <KpiTile label="First-pass accuracy" value={fmtPct(s.firstPass.rate)} delta={<Delta cur={s.firstPass.rate} prev={cmp.prev?.firstPass.rate} kind="pct" label={cmp.label} />} />
+        <PersonLtaKpi scope={scope} employeeId={employeeId} />
         <KpiTile label="Average lead time" value={fmtDays(s.lead.avg)} unit={leadUnit === 'business' ? 'bus. days' : 'days'} delta={<Delta cur={s.lead.avg} prev={cmp.prev?.lead.avg} kind="days" betterWhen="down" label={cmp.label} />} />
         <KpiTile label="Completed refreshes" value={s.refreshes} sub={`${fmtPct(s.refreshRate)} of completed`} onClick={() => rec('refreshes', refreshes)} />
         <KpiTile label="Average complexity" value={fmtScore(s.complexity.avg)} sub={`${Math.round(s.complexity.totalPoints).toLocaleString()} points*`} />
@@ -58,9 +60,12 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
       </section>
 
       {s.completed === 0 ? (
-        <Panel title="No completed proposals">
-          <NoData>{emp?.displayName} has no completed proposals in this period with the current filters.</NoData>
-        </Panel>
+        <>
+          <Panel title="No completed proposals">
+            <NoData>{emp?.displayName} has no completed proposals in this period with the current filters.</NoData>
+          </Panel>
+          <PersonLtaPanel scope={scope} employeeId={employeeId} />
+        </>
       ) : (
         <>
           <div className="grid-2">
@@ -79,7 +84,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
             </Panel>
           </div>
 
-          <div className="grid-2">
+          <div className="grid-majors">
             <Panel title="On-time delivery">
               <OnTimeDonut s={s} rows={done} title={`${emp?.displayName} on-time delivery`} size={190} />
               {s.onTime.viaException > 0 && (
@@ -102,6 +107,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
             <Panel title="First-pass accuracy">
               <FirstPassDonut s={s} rows={done} title={`${emp?.displayName} first-pass accuracy`} size={190} />
             </Panel>
+            <PersonLtaPanel scope={scope} employeeId={employeeId} />
           </div>
 
           <SharedWork done={done} employeeId={employeeId} onRecords={rec} />

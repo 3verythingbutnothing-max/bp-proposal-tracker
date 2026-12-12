@@ -28,11 +28,13 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
   const emp = scope.dims.employeeIds;
   const list = useMemo(() => (emp.length ? all.filter((a) => emp.some((id) => involves(a, `emp:${id}`))) : all), [all, emp]);
   const otherFilters = scope.dims.categoryIds.length > 0 || scope.dims.tiers.length > 0 || scope.dims.refresh !== 'all';
-  const g = goalProgress(list, year, goal, today);
+  // Progress toward the goal goes by owner, so a filter never counts an LTA for a collaborator.
+  const owned = useMemo(() => (emp.length ? all.filter((a) => emp.some((id) => personKey(a.owner) === `emp:${id}`)) : all), [all, emp]);
+  const g = goalProgress(owned, year, goal, today);
   const inPeriod = signedBetween(list, period.start, period.end);
   const offGoal = inPeriod.filter((a) => !countsTowardGoal(a)).length;
   const tally = tallyPeople(inPeriod, L.employees);
-  const cumulative = cumulativeByMonth(list, year, today);
+  const cumulative = cumulativeByMonth(owned, year, today);
   const isCurrent = String(year) === today.slice(0, 4);
   const futureFrom = isCurrent ? Number(today.slice(5, 7)) : String(year) > today.slice(0, 4) ? 0 : undefined;
   const watch = useMemo(() => {
@@ -49,7 +51,7 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
   return (
     <>
       <SectionTitle id="sec-lta">Long-term agreements</SectionTitle>
-      {emp.length > 0 && <p className="muted small lta-filter-note">Showing LTAs the selected employees own or collaborate on.{otherFilters ? ' Category, tier and refresh filters don’t apply to LTAs.' : ''}</p>}
+      {emp.length > 0 && <p className="muted small lta-filter-note">Showing LTAs the selected employees own or collaborate on. Goal progress counts only the ones they own.{otherFilters ? ' Category, tier and refresh filters don’t apply to LTAs.' : ''}</p>}
       {!emp.length && otherFilters && <p className="muted small lta-filter-note">Category, tier and refresh filters don’t apply to LTAs.</p>}
       <section className="kpi-strip lta-kpis" aria-label="LTA KPIs">
         <KpiTile label={`${year} goal`} value={`${g.signed} / ${goal}`} sub={<GoalBar signed={g.signed} goal={goal} label={`LTAs counted toward the ${year} goal`} />} onClick={() => openLtas({ year: String(year), goal: 'yes' })} />

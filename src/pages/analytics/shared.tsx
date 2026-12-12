@@ -134,7 +134,8 @@ export function FirstPassDonut({ s, rows, title, size = 210 }: { s: Summary; row
   );
 }
 
-export function MiniDonut({ value, color = OUTCOME.good, size = 44 }: { value: number | null; color?: string; size?: number }) {
+/** `rest` colours the remainder: red for a miss rate, neutral for progress toward a goal. */
+export function MiniDonut({ value, color = OUTCOME.good, size = 44, rest = OUTCOME.bad }: { value: number | null; color?: string; size?: number; rest?: string }) {
   const r = size / 2 - 4;
   const C = 2 * Math.PI * r;
   return (
@@ -142,7 +143,7 @@ export function MiniDonut({ value, color = OUTCOME.good, size = 44 }: { value: n
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eceef2" strokeWidth={6} />
       {value != null && (
         <>
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={OUTCOME.bad} strokeWidth={6} opacity={value < 1 ? 1 : 0} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={rest} strokeWidth={6} opacity={value < 1 ? 1 : 0} />
           <circle
             cx={size / 2}
             cy={size / 2}

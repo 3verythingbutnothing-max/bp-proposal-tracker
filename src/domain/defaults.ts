@@ -209,8 +209,9 @@ export const LTA_UPDATE_NOTE: UpdateNote = {
     '- Each LTA counts toward the yearly goal unless it is unchecked, for example one made by a buyer',
     '- A link or folder path shows where each agreement is saved; the agreement itself is not stored here',
     '- Expired and expiring-soon LTAs are flagged',
-    '- Team and individual analytics show LTAs made, with progress toward the yearly goal of 15',
-    '- The goal and the expiring-soon window can be changed in Configuration',
+    '- LTAs are a main metric in Analytics beside on-time delivery and first-pass accuracy, and part of the individual comparison',
+    '- A switch shows LTAs against the yearly goal of 15 or each person’s own goal',
+    '- Goals and the expiring-soon window can be changed in Configuration',
   ].join('\n'),
   author: '',
 };

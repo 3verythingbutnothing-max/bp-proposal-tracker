@@ -23,6 +23,9 @@ export interface BoardFilters {
 export type BoardKind = RefreshMode | 'misc';
 export type BoardSort = 'manual' | 'due-asc' | 'due-desc' | 'start-asc' | 'start-desc' | 'complexity-desc' | 'complexity-asc';
 
+/** LTA progress against the team's yearly goal or each person's own goal. */
+export type LtaGoalView = 'yearly' | 'individual';
+
 export interface AnalyticsState {
   kind: PeriodKind;
   year: number;
@@ -63,6 +66,8 @@ interface UIState {
   toasts: Toast[];
   board: BoardFilters;
   analytics: AnalyticsState | null;
+  /** Which LTA goal each Analytics view shows. Kept apart from `analytics` so switching doesn't redraw every chart. */
+  ltaGoalView: { team: LtaGoalView; individual: LtaGoalView };
   searchOpen: boolean;
   identityOpen: boolean;
 }
@@ -95,6 +100,7 @@ let state: UIState = {
   toasts: [],
   board: { ...EMPTY_BOARD_FILTERS },
   analytics: null,
+  ltaGoalView: { team: 'yearly', individual: 'individual' },
   searchOpen: false,
   identityOpen: false,
 };

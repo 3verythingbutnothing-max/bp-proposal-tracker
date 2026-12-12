@@ -4,7 +4,7 @@ import { MemoryRepository } from '../src/data/repository';
 import { generateSeed } from '../src/data/seed';
 import { seedAgreements } from '../src/data/seedAgreements';
 import { DEFAULT_EMPLOYEES } from '../src/domain/defaults';
-import { cumulativeByMonth, goalProgress, goalScale, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
+import { cumulativeByMonth, evenShare, goalByOwner, goalProgress, goalScale, personGoal, signedByNow, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
 import type { Agreement, AppData, LtaPerson } from '../src/domain/types';
 import { store } from '../src/state/store';
 
@@ -54,6 +54,23 @@ describe('LTA rules', () => {
     expect(goalScale(15, 23).max).toBe(25);
     expect(goalScale(20, 0).max).toBe(30);
     expect(goalScale(1, 0).max).toBeGreaterThan(1);
+  });
+
+  it('individual goals default to an even share and can be set per person', () => {
+    const active = DEFAULT_EMPLOYEES.filter((e) => e.active).length;
+    expect(evenShare(15, DEFAULT_EMPLOYEES)).toBe(Math.ceil(15 / active));
+    expect(evenShare(1, [])).toBe(1);
+    expect(personGoal({ ltaGoal: 15 }, DEFAULT_EMPLOYEES, 'emp-emily')).toBe(evenShare(15, DEFAULT_EMPLOYEES));
+    expect(personGoal({ ltaGoal: 15, ltaPersonGoals: { 'emp-emily': 7 } }, DEFAULT_EMPLOYEES, 'emp-emily')).toBe(7);
+  });
+
+  it('credits goal LTAs to the owner only, adding up to the goal count', () => {
+    const list = [lta('2026-01-01', null, { owner: scpm, collaborators: [emily] }), lta('2026-02-01'), lta('2026-03-01', null, { countsTowardGoal: false }), lta('2025-11-01'), lta('2025-01-15')];
+    const m = goalByOwner(list, 2026);
+    expect(m.get('emp:emp-emily')).toBe(1);
+    expect([...m.values()].reduce((a, b) => a + b, 0)).toBe(goalProgress(list, 2026, 15, '2026-12-12').signed);
+    expect(signedByNow(list, 2025, '2026-06-30')).toBe(2);
+    expect(signedByNow(list, 2025, '2026-06-30', true)).toBe(1); // same point last year
   });
 
   it('counts owners and collaborators per person, teammates first', () => {

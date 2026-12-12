@@ -3,8 +3,9 @@ import { buildRows, completedIn, firstPassStats, leadStats, monthlySeries, onTim
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDateTime, MONTHS_SHORT, todayISO } from '../domain/dates';
 import { defaultScoringConfig } from '../domain/defaults';
+import { evenShare, personGoal } from '../domain/lta';
 import { emptyComplexity, validateScoringConfig } from '../domain/scoring';
-import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, CustomColumn, Settings, Tag } from '../domain/types';
+import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, CustomColumn, Employee, Settings, Tag } from '../domain/types';
 import { CRITERION_IDS } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from '../state/store';
@@ -664,6 +665,9 @@ function LtaSection() {
     } else setGoal(String(settings.ltaGoal));
   };
   const windows = [30, 60, 90, 180];
+  const L = useLookups();
+  const share = evenShare(settings.ltaGoal, L.employees);
+  const individualTotal = L.activeEmployees.reduce((n, e) => n + personGoal(settings, L.employees, e.id), 0);
   return (
     <section className="config-section">
       <h2>LTA settings</h2>
@@ -672,6 +676,16 @@ function LtaSection() {
           <div className="goal-input">
             <input type="number" className="input" min={1} max={999} value={goal} aria-label="Yearly LTA goal" onChange={(e) => setGoal(e.target.value)} onBlur={commitGoal} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
             <span className="muted">LTAs per year</span>
+          </div>
+        </SettingRow>
+        <SettingRow title="Individual goals" hint="Each teammate’s own goal for the year, shown in Analytics when you switch to Individual goal. Leave one empty for an even share of the yearly goal.">
+          <div className="person-goals">
+            {L.activeEmployees.map((e) => (
+              <PersonGoalInput key={e.id} employee={e} share={share} value={settings.ltaPersonGoals?.[e.id]} />
+            ))}
+            <span className="muted small">
+              Adds up to {individualTotal}, {individualTotal === settings.ltaGoal ? 'the same as' : individualTotal > settings.ltaGoal ? `${individualTotal - settings.ltaGoal} more than` : `${settings.ltaGoal - individualTotal} less than`} the yearly goal.
+            </span>
           </div>
         </SettingRow>
         <SettingRow title="Expiring soon" hint="An LTA ending within this window is flagged as expiring soon.">
@@ -699,6 +713,30 @@ function LtaSection() {
         </SettingRow>
       </div>
     </section>
+  );
+}
+
+function PersonGoalInput({ employee, share, value }: { employee: Employee; share: number; value: number | undefined }) {
+  const saved = value == null ? '' : String(value);
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const commit = () => {
+    const n = Math.round(Number(text));
+    const valid = text.trim() !== '' && Number.isFinite(n) && n >= 1 && n <= 999;
+    if (text.trim() !== '' && !valid) return setText(saved);
+    if ((valid ? n : undefined) === value) return;
+    const goals = { ...store.data.settings.ltaPersonGoals };
+    if (valid) goals[employee.id] = n;
+    else delete goals[employee.id];
+    store.updateSettings({ ltaPersonGoals: goals });
+    toast(valid ? `${employee.displayName}’s LTA goal set to ${n}` : `${employee.displayName} is back to an even share`, { tone: 'success' });
+  };
+  return (
+    <label className="person-goal">
+      <Avatar employee={employee} size={26} />
+      <span>{employee.displayName}</span>
+      <input type="number" className="input" min={1} max={999} value={text} placeholder={String(share)} aria-label={`${employee.displayName}: LTA goal for the year`} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+    </label>
   );
 }
 
