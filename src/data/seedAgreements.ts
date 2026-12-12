@@ -4,7 +4,7 @@ import type { Agreement, Employee, ISODate, LtaPerson } from '../domain/types';
 
 /**
  * Sample long-term agreements, generated relative to the anchor date. Every supplier, part number,
- * Supply Chain Project Manager and file location is fictional. Ids are fixed so two browsers adding the
+ * person outside the team and file location is fictional. Ids are fixed so two browsers adding the
  * samples at the same moment produce the same records instead of duplicates.
  */
 
@@ -13,10 +13,12 @@ const SUPPLIERS = [
   'Corvane Plastics', 'Merrow Thermal Systems', 'Ashgrove Optics', 'Penrith Gear & Drive', 'Tallis Circuit Assembly',
   'Wexford Seals & Gaskets', 'Ridgeline Metal Finishing', 'Osprey Connector Co.', 'Kestrel Wire Harness', 'Marlow Bearing Supply',
 ];
-const SCPMS: LtaPerson[] = [
+const OTHERS: LtaPerson[] = [
   { employeeId: null, name: 'Morgan R.' },
   { employeeId: null, name: 'Priya S.' },
   { employeeId: null, name: 'Dana K.' },
+  { employeeId: null, name: 'Riley T.', role: 'buyer' },
+  { employeeId: null, name: 'Casey W.', role: 'buyer' },
 ];
 const NOTES = [
   'Pricing held for the full term; annual review in Q1.',
@@ -27,7 +29,7 @@ const NOTES = [
   '',
 ];
 
-/** [year offset, month, day, supplier, owner, collaborators, term in years or null]. Owners 0–2 are teammates, 3+ are Supply Chain PMs. */
+/** [year offset, month, day, supplier, owner, collaborators, term in years or null]. Owners 0–2 are teammates, 3–5 Supply Chain PMs, 6+ buyers (their LTAs don't count toward the goal). */
 type Row = [number, number, number, number, number, number[], number | null];
 const ROWS: Row[] = [
   // Three years back: mostly expired by now.
@@ -46,6 +48,8 @@ const ROWS: Row[] = [
   [0, 1, 21, 1, 1, [], 3], [0, 2, 10, 3, 0, [2], 2], [0, 3, 4, 5, 2, [], 3], [0, 3, 30, 8, 1, [3], 5],
   [0, 4, 22, 10, 0, [], 3], [0, 5, 19, 12, 2, [0], null], [0, 6, 11, 14, 5, [1], 2], [0, 7, 15, 0, 1, [], 3],
   [0, 8, 26, 2, 0, [1, 2], 3], [0, 9, 23, 6, 2, [], 2], [0, 10, 20, 9, 1, [4], 3], [0, 12, 3, 11, 0, [], 5],
+  // This year, made by buyers. Kept last so earlier sample ids and part numbers don't change.
+  [0, 4, 8, 4, 6, [], 2], [0, 10, 6, 13, 7, [0], 3],
 ];
 
 function partNumbers(i: number): string[] {
@@ -58,7 +62,7 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
   const team = [...employees].filter((e) => e.active).sort((a, b) => a.order - b.order);
   const person = (i: number): LtaPerson => {
     const e = team[i];
-    return i < 3 && e ? { employeeId: e.id, name: e.displayName } : SCPMS[(i - 3 + SCPMS.length * 3) % SCPMS.length];
+    return i < 3 && e ? { employeeId: e.id, name: e.displayName } : OTHERS[(i - 3 + OTHERS.length * 3) % OTHERS.length];
   };
   const year = Number(anchor.slice(0, 4));
   const out: Agreement[] = [];
@@ -76,6 +80,7 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
       partNumbers: partNumbers(i),
       owner,
       collaborators,
+      ...(o >= 6 && { countsTowardGoal: false }),
       signedDate: signed,
       expiresDate: term ? termEnd(signed, term) : null,
       fileRef: i % 2 ? `https://example.com/agreements/LTA-${y}-${String(i + 1).padStart(2, '0')}` : `S:\\Supply Chain\\LTAs\\${y}\\${supplier}.pdf`,

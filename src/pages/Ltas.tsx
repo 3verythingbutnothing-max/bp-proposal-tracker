@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDate } from '../domain/dates';
-import { goalProgress, involves, isScpm, ltaStatus, personKey, personName, SCPM_SHORT, type LtaStatus } from '../domain/lta';
+import { countsTowardGoal, goalProgress, involves, ltaStatus, personKey, personName, roleOf, type LtaStatus } from '../domain/lta';
 import type { Agreement } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useToday } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { IconDownload, IconPlus, IconSearch, IconX } from '../ui/icons';
-import { FileRef, LtaEditor, LtaStatusPill, PeopleStack, PersonName, endsIn } from '../ui/LtaParts';
+import { FileRef, GoalBar, LtaEditor, LtaStatusPill, OffGoalChip, PeopleStack, PersonName, endsIn } from '../ui/LtaParts';
 import { Button, EmptyState, MultiSelect, Segmented, Select, cx } from '../ui/primitives';
 
 type StatusFilter = 'all' | LtaStatus;
+type GoalFilter = 'all' | 'yes' | 'no';
 type SortKey = 'supplier' | 'owner' | 'signed' | 'expires';
 
 export function Ltas() {
@@ -25,6 +26,7 @@ export function Ltas() {
   const [search, setSearch] = useState('');
   const [who, setWho] = useState<string[]>(route.query.get('person') ? [route.query.get('person')!] : []);
   const [year, setYear] = useState<string>(route.query.get('year') ?? 'all');
+  const [inGoal, setInGoal] = useState<GoalFilter>((['yes', 'no'] as const).find((v) => v === route.query.get('goal')) ?? 'all');
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'signed', dir: -1 });
   const [editor, setEditor] = useState<{ agreement: Agreement | null } | null>(null);
 
@@ -47,7 +49,7 @@ export function Ltas() {
   const peopleOptions = useMemo(() => {
     const m = new Map<string, { value: string; label: string; color?: string }>();
     for (const e of L.employees) m.set(`emp:${e.id}`, { value: `emp:${e.id}`, label: e.displayName, color: e.color });
-    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!m.has(personKey(p))) m.set(personKey(p), { value: personKey(p), label: isScpm(p) ? `${p.name} (${SCPM_SHORT})` : p.name, color: '#7B8490' });
+    for (const a of agreements) for (const p of [a.owner, ...a.collaborators]) if (!m.has(personKey(p))) m.set(personKey(p), { value: personKey(p), label: roleOf(p) ? `${p.name} (${roleOf(p)!.short})` : p.name, color: '#7B8490' });
     return [...m.values()];
   }, [agreements, L.employees]);
 
@@ -55,6 +57,7 @@ export function Ltas() {
   const list = agreements
     .filter((a) => status === 'all' || statusOf(a) === status)
     .filter((a) => year === 'all' || a.signedDate.startsWith(year))
+    .filter((a) => inGoal === 'all' || countsTowardGoal(a) === (inGoal === 'yes'))
     .filter((a) => !who.length || who.some((k) => involves(a, k)))
     .filter(
       (a) =>
@@ -71,10 +74,11 @@ export function Ltas() {
       return v(a) < v(b) ? -sort.dir : v(a) > v(b) ? sort.dir : b.signedDate.localeCompare(a.signedDate);
     });
   const samples = agreements.filter((a) => a.source === 'seed').length;
-  const filtered = status !== 'all' || year !== 'all' || who.length > 0 || !!q;
+  const filtered = status !== 'all' || year !== 'all' || inGoal !== 'all' || who.length > 0 || !!q;
   const clear = () => {
     setStatus('all');
     setYear('all');
+    setInGoal('all');
     setWho([]);
     setSearch('');
   };
@@ -84,14 +88,16 @@ export function Ltas() {
       a.supplier,
       a.partNumbers.join('; '),
       personName(a.owner, L.empById),
+      roleOf(a.owner)?.label ?? 'Team',
       a.collaborators.map((p) => personName(p, L.empById)).join('; '),
+      countsTowardGoal(a) ? 'Yes' : 'No',
       a.signedDate,
       a.expiresDate ?? '',
       { active: 'Active', expiring: 'Expiring soon', expired: 'Expired' }[statusOf(a)],
       a.fileRef,
       a.notes,
     ]);
-    downloadText(`bp-tracker-ltas-${today}.csv`, toCSV([['Supplier', 'Part numbers', 'Owner', 'Collaborators', 'Date made', 'Expiration date', 'Status', 'Where saved', 'Notes'], ...rows]));
+    downloadText(`bp-tracker-ltas-${today}.csv`, toCSV([['Supplier', 'Part numbers', 'Owner', 'Owner role', 'Collaborators', 'Counts toward goal', 'Date made', 'Expiration date', 'Status', 'Where saved', 'Notes'], ...rows]));
     toast(`Exported ${rows.length} LTA${rows.length === 1 ? '' : 's'}`);
   };
 
@@ -112,8 +118,6 @@ export function Ltas() {
     );
   };
 
-  const pacePct = goal > 0 ? Math.min(1, progress.pace / goal) : 0;
-  const pctDone = goal > 0 ? Math.min(1, progress.signed / goal) : 0;
   const paceText =
     bandYear > thisYear
       ? 'This year hasn’t started yet.'
@@ -154,13 +158,18 @@ export function Ltas() {
             <span className="kpi-value">{progress.signed}</span>
             <span className="lta-goal-of">of {goal} signed</span>
           </div>
-          <div className="lta-meter" role="meter" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={progress.signed} aria-label={`${progress.signed} of ${goal} LTAs signed in ${bandYear}`}>
-            <span className={cx('lta-meter-fill', progress.signed >= goal && 'is-done')} style={{ width: `${pctDone * 100}%` }} />
-            {bandYear === thisYear && progress.signed < goal && <span className="lta-meter-pace" style={{ left: `${pacePct * 100}%` }} data-tip={`Even pace: ${progress.pace.toFixed(1)} by today`} />}
-          </div>
+          <GoalBar signed={progress.signed} goal={goal} label={`LTAs counted toward the ${bandYear} goal`} />
           <span className="kpi-sub">
             {progress.remaining > 0 && bandYear >= thisYear ? `${progress.remaining} to go. ` : ''}
             {paceText}
+            {progress.offGoal > 0 && (
+              <>
+                {' '}
+                <button type="button" className="link-btn" onClick={() => { setYear(String(bandYear)); setInGoal('no'); }}>
+                  {progress.offGoal} more not in the goal
+                </button>
+              </>
+            )}
           </span>
         </div>
         {(['active', 'expiring', 'expired'] as const).map((s) => (
@@ -199,6 +208,19 @@ export function Ltas() {
         />
         <MultiSelect label="Person" options={peopleOptions} value={who} onChange={setWho} searchable />
         <Select size="sm" className="lta-year" label="Year made" minWidth={150} value={year} onChange={setYear} options={[{ value: 'all', label: 'All years' }, ...years.map((y) => ({ value: String(y), label: `Made in ${y}` }))]} />
+        <Select
+          size="sm"
+          className="lta-year"
+          label="Goal"
+          minWidth={180}
+          value={inGoal}
+          onChange={setInGoal}
+          options={[
+            { value: 'all', label: 'All LTAs' },
+            { value: 'yes', label: 'Counts toward goal' },
+            { value: 'no', label: 'Not in goal' },
+          ]}
+        />
         {filtered && (
           <button type="button" className="link-btn" onClick={clear}>
             Clear filters
@@ -261,6 +283,7 @@ export function Ltas() {
                     <td title={a.supplier}>
                       <span className="lta-supplier">
                         <b>{a.supplier}</b>
+                        {!countsTowardGoal(a) && <OffGoalChip />}
                         {a.source === 'seed' && <span className="sample-chip">Sample</span>}
                       </span>
                     </td>
@@ -313,6 +336,7 @@ export function Ltas() {
                   </span>
                   <span className="muted small">
                     Made {fmtDate(a.signedDate, true)} · {a.expiresDate ? (statusOf(a) === 'expired' ? `Expired ${fmtDate(a.expiresDate, true)}` : statusOf(a) === 'expiring' ? endsIn(a.expiresDate, today) : `Ends ${fmtDate(a.expiresDate, true)}`) : 'No end date'}
+                    {!countsTowardGoal(a) && ' · Not in goal'}
                     {a.source === 'seed' && ' · Sample'}
                   </span>
                 </button>

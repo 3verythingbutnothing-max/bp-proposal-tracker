@@ -4,7 +4,7 @@ import { MemoryRepository } from '../src/data/repository';
 import { generateSeed } from '../src/data/seed';
 import { seedAgreements } from '../src/data/seedAgreements';
 import { DEFAULT_EMPLOYEES } from '../src/domain/defaults';
-import { cumulativeByMonth, goalProgress, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
+import { cumulativeByMonth, goalProgress, goalScale, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
 import type { Agreement, AppData, LtaPerson } from '../src/domain/types';
 import { store } from '../src/state/store';
 
@@ -37,6 +37,23 @@ describe('LTA rules', () => {
     expect(g.ahead).toBeLessThan(0);
     expect(goalProgress(list, 2025, 15, '2026-07-02').complete).toBe(true);
     expect(cumulativeByMonth(list, 2026, '2026-07-02')).toEqual([1, 1, 1, 1, 1, 2, 2, null, null, null, null, null]);
+  });
+
+  it('leaves LTAs that don’t count out of the goal but still lists them', () => {
+    const riley: LtaPerson = { employeeId: null, name: 'Riley T.', role: 'buyer' };
+    const list = [lta('2026-01-01'), lta('2026-02-01', null, { owner: riley, collaborators: [emily], countsTowardGoal: false }), lta('2026-02-02', null, { countsTowardGoal: true })];
+    expect(goalProgress(list, 2026, 15, '2026-03-02')).toMatchObject({ signed: 2, offGoal: 1, remaining: 13 });
+    expect(cumulativeByMonth(list, 2026, '2026-03-02').slice(0, 3)).toEqual([1, 2, 2]);
+    const t = tallyPeople(list, DEFAULT_EMPLOYEES);
+    expect(t.find((x) => x.person.name === 'Riley T.')).toMatchObject({ owned: 1, towardGoal: 0 });
+    expect(t.reduce((n, x) => n + x.towardGoal, 0)).toBe(2);
+  });
+
+  it('the goal bar runs past the goal, and further once the goal is beaten', () => {
+    expect(goalScale(15, 12)).toEqual({ max: 20, ticks: [0, 5, 10, 15, 20] });
+    expect(goalScale(15, 23).max).toBe(25);
+    expect(goalScale(20, 0).max).toBe(30);
+    expect(goalScale(1, 0).max).toBeGreaterThan(1);
   });
 
   it('counts owners and collaborators per person, teammates first', () => {
@@ -77,6 +94,17 @@ describe('LTAs in the store', () => {
     expect(store.agreements.some((x) => x.id === id)).toBe(false);
     store.restoreAgreements([gone]);
     expect(store.agreements.some((x) => x.id === id)).toBe(true);
+  });
+
+  it('new LTAs count toward the goal unless unchecked, and a person keeps one role everywhere', () => {
+    const base = { supplier: 'Acme', partNumbers: ['X-1'], collaborators: [], signedDate: '2026-12-01', expiresDate: null, fileRef: '', notes: '' };
+    const first = store.saveAgreement({ ...base, owner: { employeeId: null, name: 'Sam P.' } });
+    const second = store.saveAgreement({ ...base, owner: { employeeId: null, name: 'Sam P.', role: 'buyer' }, countsTowardGoal: false });
+    const get = (id: string) => store.agreements.find((a) => a.id === id)!;
+    expect(get(first)).toMatchObject({ countsTowardGoal: true, owner: { name: 'Sam P.', role: 'buyer' } });
+    expect(get(second).countsTowardGoal).toBe(false);
+    store.saveAgreement({ ...get(second), notes: 'Edited' });
+    expect(get(second).countsTowardGoal).toBe(false);
   });
 
   it('removing samples keeps the team’s own LTAs and can be undone', () => {

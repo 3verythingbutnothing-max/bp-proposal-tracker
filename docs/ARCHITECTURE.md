@@ -96,7 +96,7 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 
 ## Long-term agreements
 
-`Agreement` records live in their own collection (`agreements`), synced and stored like proposals. An LTA's owner and collaborators are `LtaPerson` values: teammates keep their employee id so renames follow, and Supply Chain Project Managers, the only other people tracked, are a name only (`isScpm`). Status (active, expiring soon, expired) is derived from the dates in `src/domain/lta.ts` and never stored. The yearly goal and expiring-soon window are settings (`ltaGoal`, `ltaExpiringDays`).
+`Agreement` records live in their own collection (`agreements`), synced and stored like proposals. An LTA's owner and collaborators are `LtaPerson` values: teammates keep their employee id so renames follow, and everyone else is a name with a `role` (Supply Chain Project Manager when missing, buyer or other; see `roleOf`). A person has one role: saving an LTA with a new role for someone updates their other LTAs. `countsTowardGoal: false` keeps an LTA out of the goal count, pace and running total while it is still listed and watched for expiration; a missing value counts. Status (active, expiring soon, expired) is derived from the dates in `src/domain/lta.ts` and never stored. The yearly goal and expiring-soon window are settings (`ltaGoal`, `ltaExpiringDays`).
 
 Workspaces saved before LTAs existed get the sample LTAs once (`meta.ltaSamples` records that). Sample ids are fixed, so two browsers adding them at the same moment write the same records instead of duplicates. Only the location of a signed agreement is stored; files are never uploaded.
 

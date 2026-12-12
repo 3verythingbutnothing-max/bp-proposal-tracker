@@ -205,12 +205,16 @@ export interface Proposal {
 
 /**
  * Someone on a long-term agreement. Teammates carry their employee id (so renames follow);
- * Supply Chain Project Managers (the only people tracked from outside the team) are a name only. `name` is always filled, as a readable snapshot.
+ * everyone else is a name and a role. `name` is always filled, as a readable snapshot.
  */
 export interface LtaPerson {
   employeeId: string | null;
   name: string;
+  /** For people who aren't on the team. Missing means Supply Chain Project Manager. */
+  role?: LtaRole;
 }
+
+export type LtaRole = 'scpm' | 'buyer' | 'other';
 
 /**
  * A long-term agreement (LTA) with a supplier. Only the record and where the signed agreement is
@@ -226,6 +230,8 @@ export interface Agreement {
   signedDate: ISODate;
   /** Optional end date; past it the agreement shows as expired. */
   expiresDate: ISODate | null;
+  /** False when it's tracked but doesn't count toward the yearly goal (e.g. a buyer's LTA). Missing means it counts. */
+  countsTowardGoal?: boolean;
   /** Link or folder path to where the agreement is saved. */
   fileRef: string;
   notes: string;

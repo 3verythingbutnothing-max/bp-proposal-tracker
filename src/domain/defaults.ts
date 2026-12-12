@@ -205,7 +205,8 @@ export const LTA_UPDATE_NOTE: UpdateNote = {
   body: [
     'LTAs can now be tracked here, ready for next year.',
     '- New LTAs page: supplier, part numbers, owner, collaborators, date made and an optional expiration date',
-    '- Owners and collaborators are teammates or Supply Chain Project Managers',
+    '- Owners and collaborators can be teammates, Supply Chain Project Managers, buyers or others',
+    '- Each LTA counts toward the yearly goal unless it is unchecked, for example one made by a buyer',
     '- A link or folder path shows where each agreement is saved; the agreement itself is not stored here',
     '- Expired and expiring-soon LTAs are flagged',
     '- Team and individual analytics show LTAs made, with progress toward the yearly goal of 15',

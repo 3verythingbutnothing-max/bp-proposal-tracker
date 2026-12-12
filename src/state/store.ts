@@ -32,7 +32,7 @@ import type {
 } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
 import { seedAgreements } from '../data/seedAgreements';
-import { parsePartNumbers, personKey } from '../domain/lta';
+import { parsePartNumbers, people, personKey, roleOf } from '../domain/lta';
 import type { Collection, DataRepository, LiveStatus, RemoteOp } from '../data/repository';
 
 /**
@@ -918,7 +918,7 @@ class Store {
     const prev = input.id ? list.find((a) => a.id === input.id) : undefined;
     const ownerKey = personKey(input.owner);
     const seen = new Set([ownerKey]);
-    const clean = (p: LtaPerson): LtaPerson => ({ employeeId: p.employeeId, name: p.name.trim() });
+    const clean = (p: LtaPerson): LtaPerson => ({ employeeId: p.employeeId, name: p.name.trim(), ...(!p.employeeId && p.role && { role: p.role }) });
     const collaborators = input.collaborators.map(clean).filter((p) => p.name && !seen.has(personKey(p)) && seen.add(personKey(p)));
     const at = now();
     const rec: Agreement = {
@@ -928,6 +928,7 @@ class Store {
       owner: clean(input.owner),
       collaborators,
       signedDate: input.signedDate,
+      countsTowardGoal: input.countsTowardGoal ?? true,
       expiresDate: input.expiresDate || null,
       fileRef: input.fileRef.trim(),
       notes: input.notes.trim(),
@@ -936,7 +937,12 @@ class Store {
       createdBy: prev?.createdBy ?? this.actor(),
       source: prev?.source ?? 'user',
     };
-    this.commit({ agreements: prev ? list.map((a) => (a.id === rec.id ? rec : a)) : [...list, rec] });
+    // A person has one role: choosing a new one here updates their other LTAs too.
+    const roles = new Map(people(rec).filter((p) => !p.employeeId).map((p) => [personKey(p), roleOf(p)!.id]));
+    const outdated = (p: LtaPerson) => !p.employeeId && roles.has(personKey(p)) && roles.get(personKey(p)) !== roleOf(p)!.id;
+    const withRole = (p: LtaPerson) => (outdated(p) ? { ...p, role: roles.get(personKey(p)) } : p);
+    const others = list.map((a) => (a.id !== rec.id && people(a).some(outdated) ? { ...a, owner: withRole(a.owner), collaborators: a.collaborators.map(withRole) } : a));
+    this.commit({ agreements: prev ? others.map((a) => (a.id === rec.id ? rec : a)) : [...others, rec] });
     return rec.id;
   }
 

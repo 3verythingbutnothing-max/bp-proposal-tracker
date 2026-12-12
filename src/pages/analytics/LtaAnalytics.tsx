@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { fmtDate } from '../../domain/dates';
-import { cumulativeByMonth, goalProgress, involves, ltaStatus, personKey, personName, signedBetween, tallyPeople } from '../../domain/lta';
+import { countsTowardGoal, cumulativeByMonth, goalProgress, involves, ltaStatus, personKey, personName, signedBetween, tallyPeople } from '../../domain/lta';
 import type { Agreement } from '../../domain/types';
 import { useLookups } from '../../state/hooks';
 import { useData } from '../../state/store';
 import { navigate } from '../../state/ui';
 import { LineChart } from '../../ui/charts';
-import { LtaStatusPill, PersonAvatar, PersonName } from '../../ui/LtaParts';
-import { cx } from '../../ui/primitives';
+import { GoalBar, LtaStatusPill, OffGoalChip, PersonAvatar, PersonName } from '../../ui/LtaParts';
 import type { AnalyticsScope } from '../Analytics';
 import { DataTable, KpiTile, NoData, Panel, SectionTitle, periodLabel } from './shared';
 
@@ -16,16 +15,6 @@ const PACE_COLOR = '#8A929D';
 
 function openLtas(query: Record<string, string> = {}) {
   navigate('ltas', query);
-}
-
-function GoalMeter({ signed, goal, pace, showPace }: { signed: number; goal: number; pace: number; showPace: boolean }) {
-  const pct = goal > 0 ? Math.min(1, signed / goal) : 0;
-  return (
-    <div className="lta-meter lta-meter-lg" role="meter" aria-valuemin={0} aria-valuemax={goal} aria-valuenow={signed} aria-label={`${signed} of ${goal} LTAs`}>
-      <span className={cx('lta-meter-fill', signed >= goal && 'is-done')} style={{ width: `${pct * 100}%` }} />
-      {showPace && signed < goal && <span className="lta-meter-pace" style={{ left: `${Math.min(1, pace / goal) * 100}%` }} data-tip={`Even pace: ${pace.toFixed(1)} by today`} />}
-    </div>
-  );
 }
 
 /** Team view: goal progress for the selected year, who made LTAs in the period, and what is expiring. */
@@ -41,6 +30,7 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
   const otherFilters = scope.dims.categoryIds.length > 0 || scope.dims.tiers.length > 0 || scope.dims.refresh !== 'all';
   const g = goalProgress(list, year, goal, today);
   const inPeriod = signedBetween(list, period.start, period.end);
+  const offGoal = inPeriod.filter((a) => !countsTowardGoal(a)).length;
   const tally = tallyPeople(inPeriod, L.employees);
   const cumulative = cumulativeByMonth(list, year, today);
   const isCurrent = String(year) === today.slice(0, 4);
@@ -62,8 +52,8 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
       {emp.length > 0 && <p className="muted small lta-filter-note">Showing LTAs the selected employees own or collaborate on.{otherFilters ? ' Category, tier and refresh filters don’t apply to LTAs.' : ''}</p>}
       {!emp.length && otherFilters && <p className="muted small lta-filter-note">Category, tier and refresh filters don’t apply to LTAs.</p>}
       <section className="kpi-strip lta-kpis" aria-label="LTA KPIs">
-        <KpiTile label={`${year} goal`} value={`${g.signed} / ${goal}`} sub={<GoalMeter signed={g.signed} goal={goal} pace={g.pace} showPace={isCurrent} />} onClick={() => openLtas({ year: String(year) })} />
-        <KpiTile label="Made this period" value={inPeriod.length} sub={periodShort(scope)} onClick={() => openLtas()} />
+        <KpiTile label={`${year} goal`} value={`${g.signed} / ${goal}`} sub={<GoalBar signed={g.signed} goal={goal} label={`LTAs counted toward the ${year} goal`} />} onClick={() => openLtas({ year: String(year), goal: 'yes' })} />
+        <KpiTile label="Made this period" value={inPeriod.length} sub={offGoal ? `${periodShort(scope)} · ${offGoal} not in goal` : periodShort(scope)} onClick={() => openLtas()} />
         <KpiTile label="Active" value={active} sub="Not expired, as of today" onClick={() => openLtas({ status: 'active' })} />
         <KpiTile label="Expiring soon" value={expiring.length} sub={`Within ${windowDays} days`} onClick={() => openLtas({ status: 'expiring' })} />
         <KpiTile label="Expired" value={expired.length} sub="Past their end date" onClick={() => openLtas({ status: 'expired' })} />
@@ -73,10 +63,10 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
           <p className="muted small lta-panel-sub">{paceSentence(g, year, today)}</p>
           <LineChart
             height={260}
-            ariaLabel={`LTAs made in ${year}, running total, against an even pace to ${goal}`}
+            ariaLabel={`LTAs counted toward the ${year} goal, running total, against an even pace to ${goal}`}
             futureFrom={futureFrom}
             series={[
-              { key: 'signed', label: 'LTAs made (running total)', color: SIGNED_COLOR, points: cumulative },
+              { key: 'signed', label: 'LTAs in goal (running total)', color: SIGNED_COLOR, points: cumulative },
               { key: 'pace', label: `Even pace to ${goal}`, color: PACE_COLOR, dashed: true, points: Array.from({ length: 12 }, (_, i) => Math.round(((goal * (i + 1)) / 12) * 10) / 10) },
             ]}
           />
@@ -84,18 +74,19 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
         <Panel title="LTAs by person" actions={<span className="muted small">{inPeriod.length} made · {periodShort(scope)}</span>}>
           {tally.length ? (
             <DataTable
-              head={['Person', 'Owner', 'Collaborator', 'Total']}
+              head={['Person', 'Owner', 'Collaborator', 'Total', 'In goal']}
               rows={tally.map((t) => [
                 <PersonName key="p" person={t.person} role />,
                 t.owned || <span className="muted">0</span>,
                 t.collaborated || <span className="muted">0</span>,
                 <b key="t">{t.owned + t.collaborated}</b>,
+                t.towardGoal || <span className="muted">0</span>,
               ])}
             />
           ) : (
             <NoData>No LTAs were made in this period.</NoData>
           )}
-          <p className="muted small lta-panel-sub">Each LTA counts once toward the goal. Owners and collaborators are both listed here, so the column totals can be higher than the number of LTAs.</p>
+          <p className="muted small lta-panel-sub">“In goal” is the LTAs a person owns that count toward the goal; each one counts once. Owners and collaborators are both listed, so the other columns can add up to more than the number of LTAs.</p>
         </Panel>
       </div>
       <ExpirationWatch rows={watch} windowDays={windowDays} />
@@ -155,7 +146,10 @@ export function IndividualLtaSection({ scope, employeeId }: { scope: AnalyticsSc
             rows={inPeriod.map((a) => {
               const others = [a.owner, ...a.collaborators].filter((p) => personKey(p) !== key);
               return [
-                <b key="s">{a.supplier}</b>,
+                <span key="s">
+                  <b>{a.supplier}</b>
+                  {!countsTowardGoal(a) && <OffGoalChip />}
+                </span>,
                 <span key="r">{personKey(a.owner) === key ? 'Owner' : 'Collaborator'}</span>,
                 <span key="w" className="lta-with">
                   {others.length ? others.map((p) => <PersonAvatar key={personKey(p)} person={p} size={20} />) : <span className="muted">—</span>}

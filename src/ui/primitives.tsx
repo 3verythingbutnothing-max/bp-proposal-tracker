@@ -623,16 +623,18 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
-export function Field({ label, children, hint, required, span }: { label: string; children: ReactNode; hint?: ReactNode; required?: boolean; span?: 1 | 2 }) {
+/** `group` is for fields made of several buttons: a label would pass clicks on its text to the first one. */
+export function Field({ label, children, hint, required, span, group }: { label: string; children: ReactNode; hint?: ReactNode; required?: boolean; span?: 1 | 2; group?: boolean }) {
+  const Tag = group ? 'div' : 'label';
   return (
-    <label className={cx('field', span === 2 && 'field-span')}>
+    <Tag className={cx('field', span === 2 && 'field-span')} {...(group && { role: 'group', 'aria-label': label })}>
       <span className="field-label">
         {label}
         {required && <span className="req" aria-hidden="true"> *</span>}
       </span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
-    </label>
+    </Tag>
   );
 }
 

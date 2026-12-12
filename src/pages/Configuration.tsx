@@ -668,7 +668,7 @@ function LtaSection() {
     <section className="config-section">
       <h2>LTA settings</h2>
       <div className="settings-list">
-        <SettingRow title="Yearly goal" hint="Long-term agreements the group aims to make each calendar year. Shown on the LTAs page and in Analytics.">
+        <SettingRow title="Yearly goal" hint="Long-term agreements the group aims to make each calendar year. LTAs with “Counts toward our goal” unchecked are left out. Shown on the LTAs page and in Analytics.">
           <div className="goal-input">
             <input type="number" className="input" min={1} max={999} value={goal} aria-label="Yearly LTA goal" onChange={(e) => setGoal(e.target.value)} onBlur={commitGoal} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
             <span className="muted">LTAs per year</span>

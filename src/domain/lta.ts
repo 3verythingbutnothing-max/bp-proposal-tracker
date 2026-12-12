@@ -1,5 +1,5 @@
 import { addDays, diffDays, isValidISO } from './dates';
-import type { Agreement, Employee, ISODate, LtaPerson } from './types';
+import type { Agreement, Employee, ISODate, LtaPerson, LtaRole } from './types';
 
 /**
  * Long-term agreement (LTA) rules shared by the LTAs page, Analytics and the store.
@@ -30,13 +30,21 @@ export function personName(p: LtaPerson, empById: Map<string, Employee>): string
   return (p.employeeId && empById.get(p.employeeId)?.displayName) || p.name;
 }
 
-/** LTAs are tracked for the team and for Supply Chain Project Managers; nobody else. */
-export const SCPM_LABEL = 'Supply Chain Project Manager';
-export const SCPM_SHORT = 'Supply Chain PM';
+/** Roles for people on an LTA who aren't on the team. */
+export const LTA_ROLES: { id: LtaRole; label: string; short: string; plural: string }[] = [
+  { id: 'scpm', label: 'Supply Chain Project Manager', short: 'Supply Chain PM', plural: 'Supply Chain Project Managers' },
+  { id: 'buyer', label: 'Buyer', short: 'Buyer', plural: 'Buyers' },
+  { id: 'other', label: 'Other', short: 'Other', plural: 'Others' },
+];
 
-/** Anyone who isn't on the team is a Supply Chain Project Manager. */
-export function isScpm(p: LtaPerson): boolean {
-  return !p.employeeId;
+/** The person's role, or null for a teammate. */
+export function roleOf(p: LtaPerson) {
+  return p.employeeId ? null : LTA_ROLES.find((r) => r.id === p.role) ?? LTA_ROLES[0];
+}
+
+/** LTAs count toward the yearly goal unless someone unchecked it. */
+export function countsTowardGoal(a: Pick<Agreement, 'countsTowardGoal'>): boolean {
+  return a.countsTowardGoal !== false;
 }
 
 export function fromEmployee(e: Employee): LtaPerson {
@@ -72,20 +80,33 @@ export function isLink(ref: string): boolean {
 
 /**
  * Goal progress for a calendar year: signed so far, and where an even pace would be by `asOf`.
- * Past years use the whole year; future years expect nothing yet.
+ * Past years use the whole year; future years expect nothing yet. LTAs that don't count toward the
+ * goal are left out and reported as `offGoal`.
  */
 export function goalProgress(list: Agreement[], year: number, goal: number, today: ISODate) {
   const start = `${year}-01-01`;
   const end = `${year}-12-31`;
-  const signed = signedBetween(list, start, end).length;
+  const made = signedBetween(list, start, end);
+  const signed = made.filter(countsTowardGoal).length;
   const asOf = today < start ? null : today > end ? end : today;
   const yearDays = diffDays(start, end) + 1;
   const elapsed = asOf ? diffDays(start, asOf) + 1 : 0;
   const pace = goal * (elapsed / yearDays);
-  return { signed, goal, pace, remaining: Math.max(0, goal - signed), ahead: signed - pace, complete: asOf === end, pct: goal > 0 ? signed / goal : null };
+  return { signed, offGoal: made.length - signed, goal, pace, remaining: Math.max(0, goal - signed), ahead: signed - pace, complete: asOf === end, pct: goal > 0 ? signed / goal : null };
 }
 
-/** Running total of agreements signed by the end of each month (null for months still to come). */
+/**
+ * Scale for the goal bar: runs about a third past the goal (15 shows up to 20) so the goal has a
+ * line of its own, and further when more than that were signed.
+ */
+export function goalScale(goal: number, signed: number): { max: number; ticks: number[] } {
+  const reach = Math.max(1, (goal * 4) / 3, signed);
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find((s) => reach / s <= 5) ?? Math.ceil(reach / 5);
+  const n = Math.ceil(reach / step);
+  return { max: n * step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step) };
+}
+
+/** Running total of agreements that count toward the goal, by the end of each month (null for months still to come). */
 export function cumulativeByMonth(list: Agreement[], year: number, today: ISODate): (number | null)[] {
   const out: (number | null)[] = [];
   let total = 0;
@@ -95,7 +116,7 @@ export function cumulativeByMonth(list: Agreement[], year: number, today: ISODat
       out.push(null);
       continue;
     }
-    total += list.filter((a) => a.signedDate.startsWith(key)).length;
+    total += list.filter((a) => countsTowardGoal(a) && a.signedDate.startsWith(key)).length;
     out.push(total);
   }
   return out;
@@ -106,19 +127,23 @@ export interface PersonTally {
   person: LtaPerson;
   owned: number;
   collaborated: number;
+  /** Owned LTAs that count toward the goal. Adds up to the goal count across everyone. */
+  towardGoal: number;
 }
 
-/** LTAs per person: as owner and as collaborator. Teammates first (team order), then Supply Chain PMs by count. */
+/** LTAs per person: as owner and as collaborator. Teammates first (team order), then everyone else by count. */
 export function tallyPeople(list: Agreement[], employees: Employee[]): PersonTally[] {
   const m = new Map<string, PersonTally>();
   const bump = (p: LtaPerson, field: 'owned' | 'collaborated') => {
     const k = personKey(p);
-    const t = m.get(k) ?? { key: k, person: p, owned: 0, collaborated: 0 };
+    const t = m.get(k) ?? { key: k, person: p, owned: 0, collaborated: 0, towardGoal: 0 };
     t[field]++;
     m.set(k, t);
+    return t;
   };
   for (const a of list) {
-    bump(a.owner, 'owned');
+    const owner = bump(a.owner, 'owned');
+    if (countsTowardGoal(a)) owner.towardGoal++;
     for (const c of a.collaborators) bump(c, 'collaborated');
   }
   const order = new Map(employees.map((e) => [`emp:${e.id}`, e.order]));
