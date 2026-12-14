@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { countsTowardGoal, goalByOwner, goalProgress, personGoal, personKey, signedByNow, signedBetween } from '../../domain/lta';
+import { countsTowardGoal, goalByOwner, goalLeft, goalProgress, personGoal, personKey, signedByNow, signedBetween } from '../../domain/lta';
 import type { Agreement, Employee } from '../../domain/types';
 import { useLookups } from '../../state/hooks';
 import { useData } from '../../state/store';
@@ -72,12 +72,10 @@ function GoalDelta({ list, scope }: { list: Agreement[]; scope: AnalyticsScope }
   return <Delta cur={signedByNow(list, year, today)} prev={signedByNow(list, year - 1, today, current)} kind="count" label={current ? `vs same point ${year - 1}` : `vs ${year - 1}`} />;
 }
 
-const toGo = (n: number, goal: number) => (n >= goal ? (n > goal ? `Goal met, ${n - goal} over` : 'Goal met') : `${goal - n} to go`);
-
 export function TeamLtaKpi({ scope }: { scope: AnalyticsScope }) {
   const { list, settings } = useGoalData(scope);
   const g = goalProgress(list, scope.year, settings.ltaGoal, scope.today);
-  return <KpiTile label="LTAs" value={<OfGoal n={g.signed} goal={settings.ltaGoal} />} delta={<GoalDelta list={list} scope={scope} />} sub={`${scope.year} goal · ${toGo(g.signed, settings.ltaGoal)}`} onClick={scrollToGoal} />;
+  return <KpiTile label="LTAs" value={<OfGoal n={g.signed} goal={settings.ltaGoal} />} delta={<GoalDelta list={list} scope={scope} />} sub={`${scope.year} goal · ${goalLeft(g.signed, settings.ltaGoal)}`} onClick={scrollToGoal} />;
 }
 
 export function PersonLtaKpi({ scope, employeeId }: { scope: AnalyticsScope; employeeId: string }) {
@@ -85,7 +83,7 @@ export function PersonLtaKpi({ scope, employeeId }: { scope: AnalyticsScope; emp
   const mine = all.filter((a) => personKey(a.owner) === `emp:${employeeId}`);
   const n = goalProgress(mine, scope.year, 1, scope.today).signed;
   const goal = goalFor(employeeId);
-  return <KpiTile label="LTAs" value={<OfGoal n={n} goal={goal} />} delta={<GoalDelta list={mine} scope={scope} />} sub={`${scope.year} individual goal · ${toGo(n, goal)}`} onClick={scrollToGoal} />;
+  return <KpiTile label="LTAs" value={<OfGoal n={n} goal={goal} />} delta={<GoalDelta list={mine} scope={scope} />} sub={`${scope.year} individual goal · ${goalLeft(n, goal)}`} onClick={scrollToGoal} />;
 }
 
 function OfGoal({ n, goal }: { n: number; goal: number }) {
@@ -145,7 +143,7 @@ export function TeamLtaPanel({ scope, onEmployee }: { scope: AnalyticsScope; onE
                   </span>
                 </div>
                 <GoalBar signed={count(e)} goal={goalFor(e.id)} label={`${e.displayName}: LTAs toward the ${year} individual goal`} scale={false} />
-                <span className="muted small">{toGo(count(e), goalFor(e.id))}</span>
+                <span className="muted small">{goalLeft(count(e), goalFor(e.id))}</span>
               </div>
             ))}
             <dl className="stat-list">

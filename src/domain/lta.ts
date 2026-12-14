@@ -95,6 +95,12 @@ export function goalProgress(list: Agreement[], year: number, goal: number, toda
   return { signed, offGoal: made.length - signed, goal, pace, remaining: Math.max(0, goal - signed), ahead: signed - pace, complete: asOf === end, pct: goal > 0 ? signed / goal : null };
 }
 
+/** "3 to go", "Goal met" or "Goal met, 2 over". */
+export function goalLeft(signed: number, goal: number): string {
+  if (signed < goal) return `${goal - signed} to go`;
+  return signed > goal ? `Goal met, ${signed - goal} over` : 'Goal met';
+}
+
 /** What each active teammate would need to make for the team to reach the yearly goal, rounded up. */
 export function evenShare(goal: number, employees: Employee[]): number {
   return Math.max(1, Math.ceil(goal / Math.max(1, employees.filter((e) => e.active).length)));

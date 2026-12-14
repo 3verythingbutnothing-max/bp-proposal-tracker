@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { completedIn, fmtPct, makePeriod, onTimeStats, firstPassStats, type Row } from '../domain/analytics';
 import { addDays, diffDays, fmtDate, fmtDateTime, MONTHS_LONG, startOfWeek } from '../domain/dates';
+import { goalLeft, goalProgress } from '../domain/lta';
 import { useLookups } from '../state/hooks';
-import { useRows, useToday } from '../state/store';
+import { useData, useRows, useToday } from '../state/store';
 import { navigate, openProposal, openRecords } from '../state/ui';
 import { Donut, HBarStack, Legend } from '../ui/charts';
 import { IconAlert, IconChevronRight, IconRefresh } from '../ui/icons';
@@ -14,6 +15,9 @@ export function Overview() {
   const today = useToday();
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
+  const agreements = useData((d) => d.agreements);
+  const ltaGoal = useData((d) => d.settings.ltaGoal);
+  const ltas = goalProgress(agreements, year, ltaGoal, today).signed;
   const weekStart = startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);
 
@@ -49,13 +53,14 @@ export function Overview() {
         </div>
       </div>
 
-      <section className="kpi-strip" aria-label="Key metrics">
+      <section className="kpi-strip kpi-strip-7" aria-label="Key metrics">
         <Kpi label="Active proposals" value={m.active.length} sub={`${m.unscored.length} awaiting complexity score`} onClick={() => navigate('board')} />
         <Kpi label="Due this week" value={m.dueWeek.length} sub={`${fmtDate(weekStart)} – ${fmtDate(weekEnd)}`} onClick={() => navigate('board', { due: 'week' })} />
         <Kpi label="Overdue" value={m.overdue.length} tone={m.overdue.length ? 'bad' : undefined} sub={m.overdue.length ? `Oldest ${diffDays(m.overdue[0].p.dueDate!, today)}d past due` : 'Nothing overdue'} onClick={() => navigate('board', { due: 'overdue' })} />
         <Kpi label={`Completed in ${MONTHS_LONG[month - 1]}`} value={m.thisMonth.length} sub={`${m.ytd.length} year to date`} onClick={() => openRecords({ title: `Completed in ${MONTHS_LONG[month - 1]} ${year}`, ids: m.thisMonth.map((r) => r.key) })} />
         <Kpi label="On-time delivery" value={fmtPct(m.otd.rate)} sub={`YTD · ${m.otd.onTime} of ${m.otd.eligible}${m.otd.viaException ? ` · ${m.otd.viaException} by exception` : ''}`} onClick={() => navigate('analytics', { view: 'team', focus: 'otd' })} />
         <Kpi label="First-pass accuracy" value={fmtPct(m.fpa.rate)} sub={`YTD · ${m.fpa.corrections} needed corrections`} onClick={() => navigate('analytics', { view: 'team', focus: 'fpa' })} />
+        <Kpi label="LTAs" value={<>{ltas}<span className="kpi-of">/ {ltaGoal}</span></>} sub={`${year} goal · ${goalLeft(ltas, ltaGoal)}`} onClick={() => navigate('ltas')} />
       </section>
 
       <div className="grid-2-1">
@@ -168,7 +173,7 @@ export function Overview() {
   );
 }
 
-function Kpi({ label, value, sub, onClick, tone }: { label: string; value: string | number; sub?: string; onClick?: () => void; tone?: 'bad' }) {
+function Kpi({ label, value, sub, onClick, tone }: { label: string; value: ReactNode; sub?: string; onClick?: () => void; tone?: 'bad' }) {
   return (
     <button type="button" className={cx('kpi', tone && `kpi-${tone}`)} onClick={onClick}>
       <span className="kpi-label">
