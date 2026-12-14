@@ -483,11 +483,16 @@ button.legend-btn:hover { background: var(--surface-2); }
 .hbar-row.is-clickable { cursor: pointer; }
 .hbar-row.is-clickable:hover { background: var(--surface-2); }
 .hbar-label { font-size: var(--fs-md); }
-.hbar-track { height: 26px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
+.hbar-track { position: relative; height: 26px; background: var(--surface-2); border-radius: 5px; }
 .hbar-fill { display: flex; height: 100%; gap: 2px; transition: width var(--t-slow) var(--ease); }
-.hbar-seg { height: 100%; min-width: 4px; transition: flex-grow var(--t-slow) var(--ease), filter var(--t-fast); }
+.hbar-seg { height: 100%; min-width: 4px; transition: flex-grow var(--t-slow) var(--ease), transform var(--t-fast) var(--ease), opacity var(--t-fast); }
+.hbar-seg:first-child { border-radius: 5px 0 0 5px; }
 .hbar-seg:last-child { border-radius: 0 5px 5px 0; }
-.hbar-seg:hover { filter: brightness(1.12); }
+.hbar-seg:only-child { border-radius: 5px; }
+.hbar-seg.is-hover { transform: scaleY(1.24); }
+.hbar-seg.is-dim { opacity: 0.35; }
+.hbar-tip { bottom: calc(100% + 9px); transform: translateX(-50%); min-width: 0; white-space: nowrap; transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+.hbar-tip-share { margin-left: 6px; font-weight: 550; opacity: 0.72; }
 .hbar-total { font-family: var(--font-display); font-size: 24px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .hbar-aside { font-size: var(--fs-sm); font-weight: 650; }
 
@@ -1597,3 +1602,4 @@ body.pdf-capture .compare-table .cell-donut { gap: 6px; }
   .kpi-strip-7 .kpi:nth-child(n) { grid-column: auto; }
   .kpi-strip-7 .kpi:nth-child(7) { grid-column: 1 / -1; }
 }
+@media (prefers-reduced-motion: reduce) { .hbar-tip { transition: none; animation: none; } }

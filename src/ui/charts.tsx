@@ -559,25 +559,33 @@ export function HBarStack({
   onRow?: (key: string) => void;
   onSegment?: (rowKey: string, segKey: string) => void;
 }) {
+  // Same hover as the donut: the segment grows, the rest of that bar fades, and its count and share show.
+  const [hover, setHover] = useState<{ row: string; seg: string } | null>(null);
   const max = Math.max(1, ...rows.map((r) => segments.reduce((s, x) => s + (r.values[x.key] ?? 0), 0)));
   return (
     <div className="hbars">
       {rows.map((r) => {
         const total = segments.reduce((s, x) => s + (r.values[x.key] ?? 0), 0);
+        const hi = hover?.row === r.key ? segments.findIndex((s) => s.key === hover.seg && r.values[s.key]) : -1;
+        const hovered = hi >= 0 ? segments[hi] : null;
+        const hv = hovered ? r.values[hovered.key] : 0;
+        const before = hovered ? segments.slice(0, hi).reduce((s, x) => s + (r.values[x.key] ?? 0), 0) : 0;
         return (
           <div key={r.key} className={cx('hbar-row', onRow && 'is-clickable')} onClick={onRow ? () => onRow(r.key) : undefined} role={onRow ? 'button' : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={(e) => onRow && e.key === 'Enter' && onRow(r.key)}>
             <div className="hbar-label">{r.label}</div>
             <div className="hbar-track">
-              <div className="hbar-fill" style={{ width: `${(total / max) * 100}%` }}>
+              <div className="hbar-fill" style={{ width: `${(total / max) * 100}%` }} onMouseLeave={() => setHover(null)}>
                 {segments.map((s) => {
                   const v = r.values[s.key] ?? 0;
                   if (!v) return null;
                   return (
                     <span
                       key={s.key}
-                      className="hbar-seg"
+                      className={cx('hbar-seg', hovered && (hovered.key === s.key ? 'is-hover' : 'is-dim'))}
                       style={{ flexGrow: v, background: s.color }}
-                      title={`${s.label}: ${v}`}
+                      role="img"
+                      aria-label={`${s.label}: ${v}`}
+                      onMouseEnter={() => setHover({ row: r.key, seg: s.key })}
                       onClick={
                         onSegment
                           ? (e) => {
@@ -590,6 +598,19 @@ export function HBarStack({
                   );
                 })}
               </div>
+              {hovered && (
+                <div className="chart-tip hbar-tip" style={{ left: `${((before + hv / 2) / max) * 100}%` }}>
+                  <TipRow
+                    color={hovered.color}
+                    label={hovered.label}
+                    value={
+                      <>
+                        {hv} <span className="hbar-tip-share">{((hv / total) * 100).toFixed(1)}%</span>
+                      </>
+                    }
+                  />
+                </div>
+              )}
             </div>
             <div className="hbar-total">{total}</div>
             {r.aside}
