@@ -13,14 +13,17 @@ export function ComplexityScorer({
   config,
   category,
   readOnly,
+  frozen,
 }: {
   inputs: ComplexityInputs;
   onChange: (next: ComplexityInputs) => void;
   config: ComplexityConfig;
   category?: Pick<Category, 'rangeBomsApply' | 'criteria' | 'name'>;
   readOnly?: boolean;
+  /** Show this result instead of calculating one (a completed proposal's frozen score). */
+  frozen?: ComplexityResult | null;
 }) {
-  const result = computeComplexity(inputs, config, category);
+  const result = frozen ?? computeComplexity(inputs, config, category);
   const setScore = (c: Criterion, s: Score | null) => {
     const next = structuredClone(inputs);
     next.scores[c.id] = s;

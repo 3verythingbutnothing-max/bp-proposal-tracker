@@ -61,6 +61,11 @@ export function goalTarget(goal: Goal, year: number): number {
   return goal.yearTargets[from] ?? goal.target;
 }
 
+/** Years someone set up for this goal, so every year picker can offer them. */
+export function goalYears(goal: Goal): number[] {
+  return goal.year != null ? [goal.year] : Object.keys(goal.yearTargets).map(Number);
+}
+
 /**
  * Set a year's target, or clear it with null to carry on from the year before. Changing a past year
  * leaves the years after it as they were.

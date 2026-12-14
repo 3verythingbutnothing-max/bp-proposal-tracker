@@ -12,6 +12,7 @@ import {
   guessCategory,
   IMPORT_FIELDS,
   inferColumnType,
+  isAmbiguousName,
   SCORE_FIELDS,
   templateHeaders,
   unknownNames,
@@ -62,6 +63,9 @@ const MISSING_NOTES: { fields: ImportField[]; label: string; effect: string }[] 
   { fields: ['part'], label: 'Part number', effect: 'Left blank.' },
 ];
 
+/** Rows with errors, and rows set to skip (they have no owner), can't be imported. */
+const importable = (c: ImportCandidate) => c.errors.length === 0 && !!c.proposal.assigneeId;
+
 export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean; onClose: () => void; defaultCategory?: CategoryId }) {
   const L = useLookups();
   const existing = useData((d) => d.proposals);
@@ -78,7 +82,17 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
   const [raw, setRaw] = useState<string[][]>([]);
   const [headerIndex, setHeaderIndex] = useState(0);
   const [mapping, setMapping] = useState<MapTarget[]>([]);
-  const [candidates, setCandidates] = useState<ImportCandidate[]>([]);
+  const [built, setCandidates] = useState<ImportCandidate[]>([]);
+  /** What was checked or unchecked by hand, by sheet row, so matching a name doesn't undo it. */
+  const [choices, setChoices] = useState<Record<number, { include?: boolean; isRefresh?: boolean }>>({});
+  const candidates = useMemo(
+    () =>
+      built.map((c) => {
+        const { include = c.include, isRefresh = c.proposal.isRefresh } = choices[c.rowNumber] ?? {};
+        return { ...c, include: include && importable(c), proposal: isRefresh === c.proposal.isRefresh ? c.proposal : { ...c.proposal, isRefresh } };
+      }),
+    [built, choices],
+  );
   const [nameMap, setNameMap] = useState<Record<string, string>>({});
   const [newEmps, setNewEmps] = useState<Employee[]>([]);
   /** Unknown names: lowercase key → { label as written, id of the pending former-member record }. */
@@ -101,6 +115,7 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
     setHeaderIndex(0);
     setMapping([]);
     setCandidates([]);
+    setChoices({});
     setNameMap({});
     setNewEmps([]);
     setPeople({});
@@ -182,7 +197,8 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
         nameMap: names,
         defaultFirstPass,
         defaultCategory: category,
-        employees: [...L.employees, ...emps],
+        // New people count only once their name is set to be added, so an unclear name stays open.
+        employees: [...L.employees, ...emps.filter((e) => Object.values(names).includes(e.id))],
         categories: L.categories,
         tags: L.tags,
         existing,
@@ -211,7 +227,8 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
     const ppl: Record<string, { label: string; addId: string }> = {};
     const emps: Employee[] = unknown.map((n, i) => {
       const id = uid('emp');
-      names[n.toLowerCase()] = id;
+      // Two people could be meant: leave it open for someone to choose.
+      if (!isAmbiguousName(n, L.employees)) names[n.toLowerCase()] = id;
       ppl[n.toLowerCase()] = { label: n, addId: id };
       const parts = n.includes(',') ? n.split(',').map((x) => x.trim()).reverse() : n.split(/\s+/);
       const full = parts.join(' ');
@@ -222,6 +239,7 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
     setNewEmps(emps);
     setPeople(ppl);
     setNameMap(names);
+    setChoices({});
     build(names, cols, emps);
     setStep(3);
   };
@@ -249,19 +267,24 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
   }, [candidates]);
 
   const commit = () => {
-    const list = candidates.filter((c) => c.include && !c.errors.length).map((c) => c.proposal);
+    const list = candidates.filter((c) => c.include).map((c) => c.proposal);
+    if (!list.length) return;
+    const types = new Set(store.data.categories.map((c) => c.id));
+    if (list.some((p) => !types.has(p.category))) {
+      toast('A proposal type in this file was just removed by someone else. Go back and choose another.', { tone: 'error' });
+      return;
+    }
     const usedEmp = new Set(list.map((p) => p.assigneeId));
     const emps = newEmps.filter((e) => usedEmp.has(e.id));
     store.importEmployees(emps);
     for (const c of newCols) store.addCustomColumn({ id: c.id, name: c.name, type: c.type, options: c.options, categories: c.categories });
     store.importProposals(list);
     const extras = [emps.length && `${emps.length} former team member${emps.length === 1 ? '' : 's'}`, newCols.length && `${newCols.length} new column${newCols.length === 1 ? '' : 's'}`].filter(Boolean);
-    toast(`Imported ${list.length} proposal${list.length === 1 ? '' : 's'}${extras.length ? ` · added ${extras.join(' and ')}` : ''}`, { tone: 'success', action: { label: 'Undo', run: () => store.undo() } });
+    toast(`Imported ${list.length} proposal${list.length === 1 ? '' : 's'}${extras.length ? ` · added ${extras.join(' and ')}` : ''}`, { tone: 'success', action: { label: 'Undo', run: store.undoLatest() } });
     close();
   };
 
-  const setCand = (i: number, patch: Partial<ImportCandidate> | ((c: ImportCandidate) => Partial<ImportCandidate>)) =>
-    setCandidates((cs) => cs.map((c, j) => (j === i ? { ...c, ...(typeof patch === 'function' ? patch(c) : patch) } : c)));
+  const choose = (row: number, patch: { include?: boolean; isRefresh?: boolean }) => setChoices((all) => ({ ...all, [row]: { ...all[row], ...patch } }));
 
   const mappedBpNumber = mapping.includes('bpNumber');
   const mappedAssignee = mapping.includes('assignee');
@@ -423,7 +446,7 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
           {unknown.length > 0 && (
             <div className="people-panel">
               <div>
-                <b>{unknown.length} name{unknown.length === 1 ? ' isn’t' : 's aren’t'} on the team</b>
+                <b>{unknown.length} name{unknown.length === 1 ? ' needs' : 's need'} a match on the team</b>
                 <p className="muted small">Add them as former team members (archived: they appear in history and analytics but not on the board), match them to someone, or skip their rows.</p>
               </div>
               <div className="people-list">
@@ -435,12 +458,13 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
                       <Select
                         size="sm"
                         label={`Who is ${label}?`}
-                        value={nameMap[key]}
+                        value={nameMap[key] ?? ''}
+                        placeholder="Choose who this is"
                         onChange={(v) => resolveName(key, v)}
                         minWidth={260}
                         options={[
                           { value: addId, label: 'Add as former team member', hint: 'Archived' },
-                          ...L.employees.map((e) => ({ value: e.id, label: e.displayName, color: e.color, hint: e.active ? undefined : 'Archived' })),
+                          ...L.employees.map((e) => ({ value: e.id, label: L.exportName(e.id), color: e.color, hint: e.active ? undefined : 'Archived' })),
                           { value: 'skip', label: 'Skip their rows' },
                         ]}
                       />
@@ -491,17 +515,17 @@ export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean
                 </tr>
               </thead>
               <tbody>
-                {candidates.map((c, i) => (
-                  <tr key={i} className={cx(c.errors.length > 0 && 'is-invalid')}>
+                {candidates.map((c) => (
+                  <tr key={c.rowNumber} className={cx(c.errors.length > 0 && 'is-invalid')}>
                     <td>
-                      <Checkbox checked={c.include} onChange={(v) => setCand(i, { include: v })} label={`Import row ${c.rowNumber}`} />
+                      <Checkbox checked={c.include} disabled={!importable(c)} onChange={(include) => choose(c.rowNumber, { include })} label={`Import row ${c.rowNumber}`} />
                     </td>
                     <td className="muted">{c.rowNumber}</td>
                     <td className="mono strong">{c.proposal.bpNumber || '—'}</td>
                     <td>{[...L.employees, ...newEmps].find((e) => e.id === c.proposal.assigneeId)?.displayName ?? '—'}</td>
                     <td>{c.proposal.status === 'completed' ? 'Completed' : 'Active'}</td>
                     <td>
-                      <Checkbox checked={c.proposal.isRefresh} onChange={(v) => setCand(i, (x) => ({ proposal: { ...x.proposal, isRefresh: v } }))} label={`Row ${c.rowNumber} is a refresh`} />
+                      <Checkbox checked={c.proposal.isRefresh} onChange={(isRefresh) => choose(c.rowNumber, { isRefresh })} label={`Row ${c.rowNumber} is a refresh`} />
                     </td>
                     <td className="issues">
                       {c.errors.map((e) => (

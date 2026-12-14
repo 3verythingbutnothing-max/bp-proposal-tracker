@@ -15,10 +15,21 @@ export interface DataRepository {
   /** Live repositories: receive other users' changes and connection status. */
   listen?(h: LiveHandlers): void;
   status?(): LiveStatus;
-  /** True when the local copy of a record has changes not yet sent to the server. */
-  isDirty?(c: Collection, id: string, local: unknown): boolean;
-  /** Replace the whole shared dataset (reset demo, restore backup). */
+  /** Replace the whole shared dataset (reset demo, restore backup). Fails, changing nothing, when the server can't be reached. */
   replace?(data: AppData): Promise<void>;
+}
+
+/** A change not yet confirmed by the server, with the version it was based on. */
+export interface UnsentOp extends RemoteOp {
+  base: unknown | null;
+}
+
+/** The offline copy: also keeps unsent changes, so closing the browser doesn't lose them. */
+export interface LocalRepository extends DataRepository {
+  /** Replace this tab's unsent changes, dropping the lists named in `taken`. */
+  saveUnsent(tab: string, ops: UnsentOp[], taken?: string[]): Promise<void>;
+  /** Unsent changes left by tabs that are no longer open. */
+  loadUnsent(isOpen: (tab: string) => boolean): Promise<{ tabs: string[]; ops: UnsentOp[] }>;
 }
 
 export type Collection = keyof AppData;
@@ -35,12 +46,15 @@ export interface RemoteOp {
 }
 
 export interface LiveHandlers {
+  /** Called before other people's changes are combined with this browser's: save anything still waiting. */
+  beforeRemote(): void;
   onOps(ops: RemoteOp[]): void;
   onReplace(data: AppData): void;
   onStatus(s: LiveStatus): void;
   onPresence?(n: number): void;
 }
 
+const UNSENT = 'unsent:';
 const DB_NAME = 'bp-proposal-tracker';
 const DB_VERSION = 3;
 const KEYED: Record<string, string> = {
@@ -68,7 +82,7 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export class IndexedDbRepository implements DataRepository {
+export class IndexedDbRepository implements LocalRepository {
   readonly kind = 'indexeddb' as const;
   readonly label = 'This browser (IndexedDB)';
   private dbp: Promise<IDBDatabase> | null = null;
@@ -128,6 +142,25 @@ export class IndexedDbRepository implements DataRepository {
     await done(tx);
   }
 
+  async saveUnsent(tab: string, ops: UnsentOp[], taken: string[] = []): Promise<void> {
+    const db = await this.db();
+    const tx = db.transaction('kv', 'readwrite');
+    const kv = tx.objectStore('kv');
+    if (ops.length) kv.put(ops, UNSENT + tab);
+    else kv.delete(UNSENT + tab);
+    for (const t of taken) kv.delete(UNSENT + t);
+    await done(tx);
+  }
+
+  async loadUnsent(isOpen: (tab: string) => boolean) {
+    const db = await this.db();
+    const kv = db.transaction('kv', 'readonly').objectStore('kv');
+    const range = IDBKeyRange.bound(UNSENT, `${UNSENT}\uffff`);
+    const [keys, lists] = await Promise.all([req(kv.getAllKeys(range)), req(kv.getAll(range) as IDBRequest<UnsentOp[][]>)]);
+    const closed = keys.map((k, i) => ({ tab: String(k).slice(UNSENT.length), ops: lists[i] })).filter((x) => !isOpen(x.tab));
+    return { tabs: closed.map((x) => x.tab), ops: closed.flatMap((x) => x.ops) };
+  }
+
   async clear(): Promise<void> {
     const db = await this.db();
     const tx = db.transaction([...Object.keys(KEYED), 'kv'], 'readwrite');
@@ -137,7 +170,7 @@ export class IndexedDbRepository implements DataRepository {
 }
 
 /** Non-persistent fallback (private browsing modes that block IndexedDB, and tests). */
-export class MemoryRepository implements DataRepository {
+export class MemoryRepository implements LocalRepository {
   readonly kind = 'memory' as const;
   readonly label = 'Memory only (not saved)';
   private data: AppData | null = null;
@@ -147,12 +180,23 @@ export class MemoryRepository implements DataRepository {
   async save(data: AppData) {
     this.data = structuredClone(data);
   }
+  private unsent = new Map<string, UnsentOp[]>();
+  async saveUnsent(tab: string, ops: UnsentOp[], taken: string[] = []) {
+    for (const t of taken) this.unsent.delete(t);
+    if (ops.length) this.unsent.set(tab, structuredClone(ops));
+    else this.unsent.delete(tab);
+  }
+  async loadUnsent(isOpen: (tab: string) => boolean) {
+    const closed = [...this.unsent].filter(([tab]) => !isOpen(tab));
+    return { tabs: closed.map(([tab]) => tab), ops: structuredClone(closed.flatMap(([, ops]) => ops)) };
+  }
   async clear() {
     this.data = null;
+    this.unsent.clear();
   }
 }
 
-async function openLocal(): Promise<DataRepository> {
+async function openLocal(): Promise<LocalRepository> {
   try {
     if (!globalThis.indexedDB) throw new Error('IndexedDB unavailable');
     const repo = new IndexedDbRepository();

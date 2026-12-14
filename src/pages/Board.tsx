@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { currentRows, type Row } from '../domain/analytics';
+import { searchCustom } from '../domain/columns';
 import { addDays, diffDays, fmtDate, startOfWeek } from '../domain/dates';
 import type { ActionTask, CategoryId, Employee, TierCode } from '../domain/types';
 import { useLookups } from '../state/hooks';
@@ -82,6 +83,7 @@ export function Board() {
     }
   }, [route.query]);
 
+  const customCols = useData((d) => d.settings.customColumns);
   const weekEnd = addDays(startOfWeek(today), 6);
   const matches = useMemo(() => {
     const s = filters.search.trim().toLowerCase();
@@ -104,7 +106,7 @@ export function Board() {
       const r = i.row;
       const p = r.p;
       if (filters.refresh === 'misc') return false;
-      if (s && !(p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))) return false;
+      if (s && !(p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)) || searchCustom(p.custom, customCols, s))) return false;
       if (filters.categoryIds.length && !filters.categoryIds.includes(p.category)) return false;
       if (filters.tagIds.length && !filters.tagIds.some((t) => p.tagIds.includes(t))) return false;
       if (filters.tiers.length && !filters.tiers.includes(r.complexity.notTracked ? 'na' : r.complexity.tier ?? 'none')) return false;
@@ -112,7 +114,7 @@ export function Board() {
       if (filters.refresh === 'refresh' && !p.isRefresh) return false;
       return dueOk(p.dueDate, p.status === 'active', r.overdue);
     };
-  }, [filters, today, weekEnd]);
+  }, [filters, today, weekEnd, customCols]);
 
   const items: Item[] = useMemo(
     () => [...rows.map((row) => ({ kind: 'proposal' as const, id: row.p.id, row })), ...tasks.map((task) => ({ kind: 'task' as const, id: task.id, task }))],
@@ -321,7 +323,7 @@ function Bucket({
     if (!manual && prevAssignee === employee.id) return;
     store.moveItem(id, employee.id, target);
     if (prevAssignee && prevAssignee !== employee.id) {
-      toast(`${label} reassigned to ${employee.displayName}`, { action: { label: 'Undo', run: () => store.undo() } });
+      toast(`${label} reassigned to ${employee.displayName}`, { action: { label: 'Undo', run: store.undoLatest() } });
     }
   };
 
@@ -618,7 +620,7 @@ function CardPartNumber({ p, done, editing, setEditing }: { p: Row['p']; done: b
     const v = value.trim();
     if (v !== p.partNumber) {
       store.updateProposal(p.id, { partNumber: v }, { undo: `Part number ${p.bpNumber}` });
-      toast(v ? `Part number saved for ${p.bpNumber}` : `Part number cleared for ${p.bpNumber}`, { action: { label: 'Undo', run: () => store.undo() } });
+      toast(v ? `Part number saved for ${p.bpNumber}` : `Part number cleared for ${p.bpNumber}`, { action: { label: 'Undo', run: store.undoLatest() } });
     }
     setEditing(false);
   };

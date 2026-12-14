@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Row } from '../../domain/analytics';
 import type { TrackerColumn } from '../../domain/columns';
 import { fmtDate, isValidISO } from '../../domain/dates';
-import { computeComplexity, effectiveScore, scoreFromCount } from '../../domain/scoring';
+import { computeComplexity, effectiveScore, scoreFromCount, snapshotResult } from '../../domain/scoring';
 import type { Criterion, CustomValue, Proposal, Score } from '../../domain/types';
 import { useLookups, type Lookups } from '../../state/hooks';
 import { store, useData } from '../../state/store';
@@ -20,7 +20,7 @@ export function csvValue(col: TrackerColumn, r: Row, L: Lookups): string | numbe
   const k = col.key;
   switch (k) {
     case 'bpNumber': return p.bpNumber;
-    case 'assignee': return L.empById.get(p.assigneeId)?.displayName ?? '';
+    case 'assignee': return L.exportName(p.assigneeId);
     case 'kickoff': return p.kickoffDate;
     case 'planningStart': return p.planningStartDate;
     case 'due': return p.dueDate;
@@ -78,7 +78,8 @@ export function Cell({ column, row, L, editing, setEditing }: { column: TrackerC
   );
   const done = () => {
     setEditing(false);
-    setTimeout(() => ref.current?.focus(), 0);
+    // Back to the cell after Enter or Escape, unless Tab or a click already moved on.
+    setTimeout(() => document.activeElement === document.body && ref.current?.focus(), 0);
   };
 
   if (cc) {
@@ -202,7 +203,7 @@ export function Cell({ column, row, L, editing, setEditing }: { column: TrackerC
     case 'rangeBoms':
       return td(
         editing ? (
-          <input type="number" min={0} className="cell-input al-center" autoFocus defaultValue={p.complexity.rangeBoms ?? ''} onBlur={(ev) => { const raw = ev.target.value; const nv = raw === '' ? null : Math.max(0, Math.floor(Number(raw))); if (nv !== p.complexity.rangeBoms) up({ complexity: { ...p.complexity, rangeBoms: Number.isFinite(nv as number) ? nv : null } }); done(); }} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur(); if (ev.key === 'Escape') done(); }} />
+          <input type="number" min={0} className="cell-input al-center" autoFocus defaultValue={p.complexity.rangeBoms ?? ''} onBlur={(ev) => { const raw = ev.target.value; const nv = raw === '' ? null : Math.max(0, Math.floor(Number(raw))); store.scoreProposal(p.id, { ...p.complexity, rangeBoms: Number.isFinite(nv as number) ? nv : null }); done(); }} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur(); if (ev.key === 'Escape') done(); }} />
         ) : p.untracked?.includes('rangeBoms') && p.complexity.rangeBoms == null ? (
           <span className="na-pill" title="Range BOMs were not tracked for this record">N/A</span>
         ) : (
@@ -273,19 +274,19 @@ function ScoreCell({ p, criterion }: { p: Proposal; criterion: Criterion }) {
     c.scores[criterion.id] = s;
     if (criterion.id === 'lineItems') c.lineItemCount = null;
     if (criterion.id === 'commodity') c.commodityGroupCount = null;
-    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bpNumber}` });
-    if (p.status === 'completed') store.recalculateComplexity(p.id);
+    store.scoreProposal(p.id, c);
     pop.close();
   };
   const setCount = (raw: string) => {
-    const c = structuredClone(p.complexity);
     const v = raw === '' ? null : Math.max(0, Math.floor(Number(raw)));
+    // Leaving the box without changing it must not rescore anything.
+    if (v === (count ?? null) || Number.isNaN(v)) return;
+    const c = structuredClone(p.complexity);
     if (criterion.id === 'lineItems') c.lineItemCount = v;
     else c.commodityGroupCount = v;
     const s = scoreFromCount(criterion, v);
     if (s) c.scores[criterion.id] = s;
-    store.updateProposal(p.id, { complexity: c }, { undo: `Score ${p.bpNumber}` });
-    if (p.status === 'completed') store.recalculateComplexity(p.id);
+    store.scoreProposal(p.id, c);
   };
   const na = !!p.untracked?.includes('complexity');
   return (
@@ -342,7 +343,12 @@ function WeightedCell({ row }: { row: Row }) {
   const pop = usePopover();
   const p = row.p;
   const cfg = row.complexity.basis === 'snapshot' ? versions.find((v) => v.version === row.complexity.configVersion) ?? L.config : L.config;
-  const result = useMemo(() => (pop.open ? computeComplexity(p.complexity, cfg, L.catById.get(p.category)) : null), [pop.open, p.complexity, cfg, L.catById, p.category]);
+  const frozen = row.complexity.basis === 'snapshot' ? p.complexitySnapshot : null;
+  const result = useMemo(() => {
+    if (!pop.open) return null;
+    const cat = L.catById.get(p.category);
+    return frozen ? snapshotResult(frozen, cfg, cat) : computeComplexity(p.complexity, cfg, cat);
+  }, [pop.open, frozen, p.complexity, cfg, L.catById, p.category]);
   if (row.complexity.notTracked) return <td className="al-right"><span className="na-pill" title="Complexity was not tracked for this record">N/A</span></td>;
   return (
     <td className="al-right">

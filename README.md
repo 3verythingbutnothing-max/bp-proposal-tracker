@@ -47,7 +47,7 @@ Weights: Line Items 40, Commodity 15, Supplier 5, Obsolescence 35, Other Enginee
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 146 unit, workflow and regression tests
+npm test           # 185 unit, workflow and regression tests
 npm run build      # static site in dist/
 ```
 

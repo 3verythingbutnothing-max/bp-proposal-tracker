@@ -172,7 +172,7 @@ describe('store', () => {
     store.saveGoal(withTarget(ltaGoalOf(store.data.settings), year, 18, year));
     expect(store.data.settings.ltaGoal).toBe(18);
     expect(store.removeGoal(LTA_GOAL_ID)).toBeNull();
-    const id = store.saveGoal({ name: 'OTD', metric: 'onTime', target: 95, yearTargets: {}, year: null, categoryIds: [], individual: false, personTargets: {} });
+    const id = store.saveGoal({ name: 'OTD', metric: 'onTime', target: 95, yearTargets: {}, year: null, categoryIds: [], individual: false, personTargets: {} })!;
     store.moveGoal(id, -1);
     expect(store.goals[0].id).toBe(id);
     const gone = store.removeGoal(id)!;

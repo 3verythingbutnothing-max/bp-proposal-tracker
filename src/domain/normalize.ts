@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, MODULAR_UPDATE_NOTE } from './defaults';
-import { defaultLtaGoal, LTA_GOAL_ID } from './goals';
+import { defaultLtaGoal, LTA_GOAL_ID, withTarget } from './goals';
+import { same } from './merge';
 import type { Agreement, AppData, Goal, LtaPerson, Proposal, Settings, UpdateNote } from './types';
 
 /**
@@ -44,6 +45,12 @@ export function normalizeSettings(s: Settings): Settings {
     ltaGoal: typeof s?.ltaGoal === 'number' ? s.ltaGoal : DEFAULT_SETTINGS.ltaGoal,
     ltaExpiringDays: typeof s?.ltaExpiringDays === 'number' ? s.ltaExpiringDays : DEFAULT_SETTINGS.ltaExpiringDays,
   };
+}
+
+/** A browser still on the version before editable goals changes only `ltaGoal`: use it as this year's target. */
+export function adoptOldGoal(prev: Settings | undefined, next: Settings, year: number): Settings {
+  if (!prev || prev.ltaGoal === next.ltaGoal || !same(prev.goals, next.goals)) return next;
+  return { ...next, goals: next.goals.map((g) => (g.id === LTA_GOAL_ID ? withTarget(g, year, next.ltaGoal, year) : g)) };
 }
 
 /** The first sample LTAs listed people from other departments; they are all Supply Chain Project Managers now. */

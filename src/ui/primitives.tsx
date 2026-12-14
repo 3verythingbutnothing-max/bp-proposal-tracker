@@ -603,12 +603,12 @@ export function CompleteCheck({ checked, onChange, label }: { checked: boolean; 
   );
 }
 
-export function Checkbox({ checked, onChange, label, indeterminate }: { checked: boolean; onChange: (v: boolean) => void; label: string; indeterminate?: boolean }) {
+export function Checkbox({ checked, onChange, label, indeterminate, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; indeterminate?: boolean; disabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = !!indeterminate;
   }, [indeterminate]);
-  return <input ref={ref} type="checkbox" className="cb" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-label={label} onClick={(e) => e.stopPropagation()} />;
+  return <input ref={ref} type="checkbox" className="cb" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} aria-label={label} onClick={(e) => e.stopPropagation()} />;
 }
 
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { appliesTo, defaultPersonTarget, describeTarget, formatGoal, GOAL_METRICS, goalStatus, goalTarget, LTA_GOAL_ID, NEW_GOAL_METRICS, parseTarget, withTarget } from '../../domain/goals';
+import { useEffect, useRef, useState } from 'react';
+import { appliesTo, defaultPersonTarget, describeTarget, formatGoal, GOAL_METRICS, goalStatus, goalTarget, goalYears, LTA_GOAL_ID, NEW_GOAL_METRICS, parseTarget, withTarget } from '../../domain/goals';
 import type { Goal, GoalMetric } from '../../domain/types';
 import { useLookups } from '../../state/hooks';
 import { store, useData, useToday } from '../../state/store';
@@ -40,11 +40,15 @@ function GoalCard({ goal, first, last, onEdit }: { goal: Goal; first: boolean; l
   const metric = GOAL_METRICS[goal.metric];
   const shownYear = goal.year ?? thisYear;
   const status = goalStatus(goal, shownYear, data, L.employees);
-  const years = goal.year != null ? [goal.year] : [thisYear - 1, thisYear, thisYear + 1];
+  const [extraYears, setExtraYears] = useState<number[]>([]);
+  const years = goal.year != null ? [goal.year] : [...new Set([thisYear - 1, thisYear, thisYear + 1, ...goalYears(goal), ...extraYears])].sort((a, b) => a - b);
+  const otherYears = goal.year != null ? [] : Array.from({ length: 11 }, (_, i) => thisYear - 5 + i).filter((y) => !years.includes(y));
   const unit = goal.metric === 'manual' ? goal.unit : metric.unit;
   const step = metric.kind === 'count' ? 1 : 0.1;
   const parse = (t: string) => parseTarget(goal.metric, t);
-  const save = (g: Goal) => store.saveGoal(g);
+  const save = (g: Goal) => {
+    if (store.saveGoal(g, goal) == null) toast(`${goal.name} was removed by someone else.`, { tone: 'error' });
+  };
   const remove = () => {
     const gone = store.removeGoal(goal.id);
     if (gone) toast(`${goal.name} goal removed`, { action: { label: 'Undo', run: () => store.restoreGoal(gone.goal, gone.index) } });
@@ -80,14 +84,16 @@ function GoalCard({ goal, first, last, onEdit }: { goal: Goal; first: boolean; l
                 parse={parse}
                 label={`${goal.name} goal for ${y}`}
                 onCommit={(n) => {
-                  save(withTarget(goal, y, n, thisYear));
-                  toast(`${goal.name}: ${y} goal set to ${describeTarget(goal, n)}`, { tone: 'success', action: { label: 'Undo', run: () => save(goal) } });
+                  const next = withTarget(goal, y, n, thisYear);
+                  save(next);
+                  toast(`${goal.name}: ${y} goal set to ${describeTarget(goal, n)}`, { tone: 'success', action: { label: 'Undo', run: () => store.revertGoal(goal, next) } });
                 }}
                 onClear={y > thisYear ? () => save(withTarget(goal, y, null, thisYear)) : undefined}
               />
             </label>
           ))}
           {unit && <span className="muted goal-unit">{unit}</span>}
+          {otherYears.length > 0 && <Select className="goal-more-years" label={`Add another year to ${goal.name}`} value="" placeholder="Another year" onChange={(y) => setExtraYears((l) => [...l, Number(y)])} options={otherYears.map((y) => ({ value: String(y), label: String(y) }))} />}
         </div>
         <div className="goal-card-progress">
           <span className="goal-tile-value">
@@ -174,9 +180,12 @@ function GoalEditor({ open, goal, onClose }: { open: boolean; goal: Goal | null;
   const [draft, setDraft] = useState<Omit<Goal, 'id'>>(blank);
   const [target, setTarget] = useState('');
   const [tried, setTried] = useState(false);
+  /** The goal as it was when the dialog opened, to keep what others change meanwhile. */
+  const opened = useRef<Goal | null>(null);
   const year = draft.year ?? thisYear;
   useEffect(() => {
     if (!open) return;
+    opened.current = goal;
     setDraft(goal ?? blank());
     setTarget(goal ? String(goalTarget(goal, goal.year ?? thisYear)) : '');
     setTried(false);
@@ -195,10 +204,15 @@ function GoalEditor({ open, goal, onClose }: { open: boolean; goal: Goal | null;
     setTried(true);
     if (!name || n == null) return;
     const base: Omit<Goal, 'id'> = { ...draft, name, categoryIds: metric.byCategory ? draft.categoryIds.filter((id) => L.catById.has(id)) : [], individual: !manual && draft.individual };
-    if (goal) {
-      const unchanged = draft.year === goal.year && n === goalTarget(goal, year) && draft.metric === goal.metric;
-      const next: Goal = { ...base, id: goal.id };
-      store.saveGoal(unchanged ? next : draft.year != null || draft.metric !== goal.metric ? { ...next, target: n, yearTargets: {} } : withTarget(next, year, n, thisYear));
+    const was = opened.current;
+    if (was) {
+      const unchanged = draft.year === was.year && n === goalTarget(was, year) && draft.metric === was.metric;
+      const next: Goal = { ...base, id: was.id };
+      const saved = store.saveGoal(unchanged ? next : draft.year != null || draft.metric !== was.metric ? { ...next, target: n, yearTargets: {} } : withTarget(next, year, n, thisYear), was);
+      if (saved == null) {
+        toast(`${was.name} was removed by someone else, so it wasn’t saved.`, { tone: 'error' });
+        return;
+      }
     } else store.saveGoal({ ...base, target: n });
     toast(goal ? `${name} goal updated` : `${name} goal added`, { tone: 'success' });
     onClose();

@@ -1,19 +1,25 @@
-import { normalizeAgreement, normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
+import { todayISO } from '../domain/dates';
+import { mergeRecord, same } from '../domain/merge';
+import { adoptOldGoal, normalizeAgreement, normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
 import type { Agreement, AppData, Proposal, Settings } from '../domain/types';
-import type { Collection, DataRepository, LiveHandlers, LiveStatus, RemoteOp } from './repository';
+import type { Collection, DataRepository, LiveHandlers, LiveStatus, LocalRepository, RemoteOp, UnsentOp } from './repository';
 
 /**
  * Shared, live data for the whole team.
  *
  *   • Load: GET /api/state (the whole dataset). If the server is empty, the first browser seeds it.
- *   • Save: the store's changed collections are diffed record by record against the last state
- *     agreed with the server, and only the changed records are POSTed to /api/ops.
- *   • Live: a WebSocket delivers other people's changes, which the store applies in place.
- *   • Offline: changes queue in memory and the IndexedDB cache keeps working; on reconnect the
- *     queue is sent and the dataset re-synced from the server.
+ *   • Save: the store's changed collections are compared record by record with what this browser
+ *     last had, and only the changed records are POSTed to /api/ops.
+ *   • Live: a WebSocket delivers every save, our own included, numbered in the order the server
+ *     stored them. A save only takes effect when it comes back this way.
+ *   • Offline: changes wait in `outbox`, which is also kept in IndexedDB so closing the browser
+ *     doesn't lose them. On reconnect they are combined with the server's data and sent.
  *
- * Conflicts resolve last-write-wins per record. A record with local edits not yet sent ignores
- * incoming versions until its own edit is sent.
+ * The server only keeps the last version of each record, so a save can overwrite one its author
+ * hadn't seen yet. Each save therefore says which revision it was based on (`b`). From that every
+ * browser works out what the save changed and applies just that (see domain/merge). All of them do
+ * so in the same order, so they all get the same record, with later saves winning where two changed
+ * the same field. If the result differs from what the server kept, the author sends it.
  */
 
 const KEYED: Partial<Record<Collection, string>> = {
@@ -25,10 +31,10 @@ const KEYED: Partial<Record<Collection, string>> = {
   agreements: 'id',
   scoringVersions: 'version',
 };
-const SINGLE: Collection[] = ['settings', 'meta'];
 const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
+const BATCH = 400;
 
-const clientId = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 12);
+const LOCK = 'bp-tracker-tab:';
 
 /** Normalize incoming records before they are recorded as synced (see domain/normalize). */
 function normalizeOp(op: RemoteOp): RemoteOp {
@@ -39,25 +45,80 @@ function normalizeOp(op: RemoteOp): RemoteOp {
   return op;
 }
 
+const keyOf = (op: { c: Collection; id: string }) => `${op.c}:${op.id}`;
+
+/** Every record of a dataset by `collection:id`. */
+function flatten(data: AppData): Map<string, RemoteOp> {
+  const out = new Map<string, RemoteOp>();
+  for (const c of ALL) {
+    const idField = KEYED[c];
+    const list = idField ? ((data[c] as unknown as Record<string, unknown>[]) ?? []).map((v) => ({ c, id: String(v[idField]), v })) : data[c] != null ? [{ c, id: '_', v: data[c] }] : [];
+    for (const op of list) out.set(keyOf(op), op);
+  }
+  return out;
+}
+
+function unflatten(records: Iterable<RemoteOp>): AppData {
+  const data: Record<string, unknown> = {};
+  for (const c of ALL) if (KEYED[c]) data[c] = [];
+  for (const { c, v } of records) {
+    if (v == null) continue;
+    if (KEYED[c]) (data[c] as unknown[]).push(v);
+    else data[c] = v;
+  }
+  return data as unknown as AppData;
+}
+
+type Sent = RemoteOp & { b: number };
+
+/** Where a record's earlier versions are kept, so a save based on one of them can be understood. */
+const HISTORY = 40;
+/** How long an overwritten change may stay missing on the server before someone other than its author puts it back. */
+const REPAIR_MS = 3000;
+const ECHO_MS = 6000;
+
 export class SyncRepository implements DataRepository {
   readonly kind = 'remote' as const;
   readonly label = 'Shared team workspace (live)';
-  /** Last version of each record agreed with the server: collection → id → record. */
-  private synced = new Map<Collection, Map<string, unknown>>();
-  private queue: RemoteOp[] = [];
+  /** This tab, so it can tell its own changes from other people's. */
+  private clientId = (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)).slice(0, 12);
+  /** Every record as this browser shows it, unsent changes included. */
+  private seen = new Map<string, RemoteOp>();
+  /** Every record with all saves up to `rev` applied. The same in every browser. */
+  private agreed = new Map<string, unknown>();
+  /** Every record as the server has it stored. */
+  private stored = new Map<string, unknown>();
+  /** Newest server revision applied here, and the one the last full download had. */
+  private rev = 0;
+  private stateRev = 0;
+  /** Earlier agreed versions of records changed since that download, and when the current one began. */
+  private past = new Map<string, { from: number; v: unknown }[]>();
+  private since = new Map<string, number>();
+  /** Records whose history we don't have in full, until a save settles them. */
+  private unsure = new Set<string>();
+  private repairs = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Records with something to send. */
+  private outbox = new Set<string>();
+  /** Records sent and not yet back on the live connection. `ok`: the server has confirmed it. */
+  private inflight = new Map<string, { op: Sent; ok: boolean }>();
+  private hasUnsent = false;
+
   private handlers: LiveHandlers | null = null;
   private live: LiveStatus = 'connecting';
   private ws: WebSocket | null = null;
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private serverEmpty = false;
-  /** Loaded from cache while offline: local seed must never overwrite a populated server. */
+  /** Started without a connection: a local seed must never overwrite a populated server. */
   private offlineStart = false;
-  private sending = false;
+  private sending: Promise<void> | null = null;
+  /** While the whole dataset is being exchanged, nothing is sent and live changes wait here. */
+  private held: { ops: Partial<Sent>[]; rev?: number; from?: string }[] | null = null;
+  private resyncAgain = false;
 
   constructor(
     private base: string,
-    private cache: DataRepository,
+    private cache: LocalRepository,
   ) {}
 
   listen(h: LiveHandlers) {
@@ -73,55 +134,173 @@ export class SyncRepository implements DataRepository {
     this.handlers?.onStatus(s);
   }
 
-  /* ───────────── snapshot bookkeeping ───────────── */
+  /* ───────────── records ───────────── */
 
-  private setSynced(data: AppData) {
-    this.synced.clear();
-    for (const c of ALL) {
-      const m = new Map<string, unknown>();
-      const key = KEYED[c];
-      if (key) for (const x of (data[c] as unknown as Record<string, unknown>[]) ?? []) m.set(String(x[key]), x);
-      else if (data[c] != null) m.set('_', data[c]);
-      this.synced.set(c, m);
+  private mine(key: string): unknown {
+    return this.seen.get(key)?.v ?? null;
+  }
+
+  private show(key: string, v: unknown): RemoteOp {
+    const i = key.indexOf(':');
+    const op: RemoteOp = { c: key.slice(0, i) as Collection, id: key.slice(i + 1), v: v ?? null };
+    if (v == null) this.seen.delete(key);
+    else this.seen.set(key, op);
+    return op;
+  }
+
+  /** Start over from a dataset that is exactly what the server has at `rev`. */
+  private adopt(data: AppData, rev: number) {
+    this.seen = flatten(data);
+    this.settle(new Map([...this.seen].map(([k, op]) => [k, op.v])), rev);
+    this.outbox.clear();
+  }
+
+  private settle(records: Map<string, unknown>, rev: number) {
+    this.stored = records;
+    this.agreed = new Map(records);
+    this.rev = this.stateRev = rev;
+    this.past.clear();
+    this.since.clear();
+    this.unsure.clear();
+    this.inflight.clear();
+    for (const t of this.repairs.values()) clearTimeout(t);
+    this.repairs.clear();
+  }
+
+  /** Note what changed in these collections since the store last saved. */
+  private stage(data: AppData, changed: ReadonlySet<Collection>) {
+    const now = flatten(data);
+    for (const [key, op] of now) {
+      if (!changed.has(op.c) || this.seen.get(key)?.v === op.v) continue;
+      this.seen.set(key, op);
+      this.outbox.add(key);
+    }
+    for (const [key, op] of [...this.seen]) {
+      if (!changed.has(op.c) || now.has(key)) continue;
+      this.seen.delete(key);
+      this.outbox.add(key);
     }
   }
 
-  isDirty(c: Collection, id: string, local: unknown): boolean {
-    return (this.synced.get(c)?.get(id) ?? undefined) !== local && local !== undefined;
+  /** Hand combined or incoming records to the store. */
+  private deliver(ops: RemoteOp[]) {
+    if (!ops.length) return;
+    this.handlers?.onOps(ops);
+    void this.cache.save(unflatten(this.seen.values()), new Set(ops.map((o) => o.c))).catch(() => undefined);
   }
 
-  private diff(data: AppData, changed: ReadonlySet<Collection>): RemoteOp[] {
-    const ops: RemoteOp[] = [];
-    for (const c of changed) {
-      const prev = this.synced.get(c) ?? new Map<string, unknown>();
-      const key = KEYED[c];
-      if (!key) {
-        if (prev.get('_') !== data[c]) {
-          ops.push({ c, id: '_', v: data[c] });
-          prev.set('_', data[c]);
-        }
-        this.synced.set(c, prev);
-        continue;
+  /** What our version of a record was built on, as far as the server's copy goes. */
+  private basis(key: string): unknown {
+    const sent = this.inflight.get(key);
+    return (sent?.ok ? sent.op.v : this.stored.get(key)) ?? null;
+  }
+
+  private keepUnsent(taken?: string[]) {
+    const ops = [...new Set([...this.inflight.keys(), ...this.outbox])].map((key): UnsentOp => {
+      const i = key.indexOf(':');
+      return { c: key.slice(0, i) as Collection, id: key.slice(i + 1), v: this.mine(key), base: this.basis(key) };
+    });
+    if (!ops.length && !this.hasUnsent && !taken?.length) return;
+    this.hasUnsent = ops.length > 0;
+    void this.cache.saveUnsent(this.clientId, ops, taken).catch(() => undefined);
+  }
+
+  /** The agreed version of a record at an earlier revision, or undefined if it isn't known here. */
+  private versionAt(key: string, rev: number): unknown {
+    return this.past.get(key)?.findLast((p) => p.from <= rev)?.v;
+  }
+
+  /** The next save in the server's order, from anyone. */
+  private receive(incoming: Partial<Sent>[], rev = this.rev + 1, from?: string) {
+    if (this.held) {
+      this.held.push({ ops: incoming, rev, from });
+      return;
+    }
+    if (rev <= this.rev) return;
+    if (rev > this.rev + 1) {
+      // Something in between never arrived.
+      void this.resync();
+      return;
+    }
+    this.handlers?.beforeRemote();
+    const own = from === this.clientId;
+    const out: RemoteOp[] = [];
+    for (const raw of incoming) {
+      const op = normalizeOp(raw as RemoteOp);
+      const key = keyOf(op);
+      const v = op.v ?? null;
+      const before = this.agreed.get(key) ?? null;
+      const began = this.since.get(key) ?? this.stateRev;
+      let next: unknown = v;
+      if (raw.b == null) {
+        // From a browser still on an older version of the site.
+        if (op.c === 'settings' && v) next = adoptOldGoal(before as Settings, v as Settings, Number(todayISO().slice(0, 4)));
+      } else if (raw.b < began) {
+        // Its author hadn't seen the version it replaced: apply only what the author changed.
+        const base = this.versionAt(key, raw.b);
+        if (base === undefined) this.unsure.add(key);
+        else next = mergeRecord(base, v, before);
+      } else this.unsure.delete(key);
+
+      this.past.set(key, [...(this.past.get(key) ?? []), { from: began, v: before }].slice(-HISTORY));
+      this.since.set(key, rev);
+      this.agreed.set(key, next);
+      this.stored.set(key, v);
+      if (own) this.inflight.delete(key);
+      if (!same(next, v)) {
+        if (own) this.outbox.add(key);
+        else this.repairLater(key);
       }
-      const next = new Map<string, unknown>();
-      for (const x of data[c] as unknown as Record<string, unknown>[]) {
-        const id = String(x[key]);
-        next.set(id, x);
-        if (prev.get(id) !== x) ops.push({ c, id, v: x });
-      }
-      for (const id of prev.keys()) if (!next.has(id)) ops.push({ c, id, v: null });
-      this.synced.set(c, next);
+      const mine = this.mine(key);
+      const merged = mergeRecord(before, mine, next);
+      if (!same(merged, next)) this.outbox.add(key);
+      if (!same(merged, mine)) out.push(this.show(key, merged));
     }
-    return ops;
+    this.rev = rev;
+    this.deliver(out);
+    this.keepUnsent();
+    void this.send();
   }
 
-  private apply(ops: RemoteOp[]) {
-    for (const op of ops) {
-      const m = this.synced.get(op.c) ?? new Map<string, unknown>();
-      if (op.v == null && !SINGLE.includes(op.c)) m.delete(op.id);
-      else m.set(op.id, op.v);
-      this.synced.set(op.c, m);
+  /** Normally the author of an overlapping save sends the combined record. If that doesn't happen, do it here. */
+  private repairLater(key: string) {
+    if (this.repairs.has(key)) return;
+    const run = () => {
+      this.repairs.delete(key);
+      const [agreed, stored] = [this.agreed.get(key) ?? null, this.stored.get(key) ?? null];
+      if (same(agreed, stored)) return;
+      if (this.unsure.delete(key)) {
+        // We can't be certain of our version, so take the server's.
+        const merged = mergeRecord(agreed, this.mine(key), stored);
+        this.agreed.set(key, stored);
+        if (!same(merged, this.mine(key))) this.deliver([this.show(key, merged)]);
+        return;
+      }
+      this.outbox.add(key);
+      void this.send();
+    };
+    this.repairs.set(key, setTimeout(run, REPAIR_MS * (1 + Math.random())));
+  }
+
+  /** Combine a full download with anything the server doesn't have yet. Unchanged records keep their identity. */
+  private reconcile(fresh: AppData, rev: number): AppData {
+    const next = flatten(fresh);
+    const records = new Map([...next].map(([k, op]) => [k, op.v]));
+    const unsent: string[] = [];
+    for (const key of new Set([...this.seen.keys(), ...this.outbox, ...this.inflight.keys(), ...next.keys()])) {
+      const mine = this.mine(key);
+      const theirs = records.get(key) ?? null;
+      const base = this.basis(key);
+      const v = same(mine, base) ? theirs : mergeRecord(base, mine, theirs);
+      if (!same(v, theirs)) unsent.push(key);
+      if (!same(v, mine)) this.show(key, v);
     }
+    this.settle(records, rev);
+    this.outbox = new Set(unsent);
+    const data = unflatten(this.seen.values());
+    void this.cache.save(data, new Set(ALL)).catch(() => undefined);
+    this.keepUnsent();
+    return data;
   }
 
   /* ───────────── HTTP ───────────── */
@@ -142,22 +321,52 @@ export class SyncRepository implements DataRepository {
     }
   }
 
-  private async fetchState(): Promise<AppData | null> {
-    const { status, body } = await this.http<{ data: AppData | null }>('/api/state', undefined, 10000);
-    if (status !== 200) throw new Error(`state ${status}`);
-    return body?.data ? normalizeData(body.data) : null;
+  private async fetchState(): Promise<{ data: AppData | null; rev: number }> {
+    const { status, body } = await this.http<{ data: AppData | null; rev?: number }>('/api/state', undefined, 10000);
+    if (status !== 200 || !body) throw new Error(`state ${status}`);
+    return { data: body.data ? normalizeData(body.data) : null, rev: body.rev ?? 0 };
+  }
+
+  /** Offer this browser's data to an empty server. False if someone else got there first. */
+  private async seed(data: AppData): Promise<boolean> {
+    const { status, body } = await this.http<{ rev?: number }>('/api/init', { method: 'POST', body: JSON.stringify({ data }) }, 20000);
+    if (status === 409) return false;
+    if (status !== 200) throw new Error(`init ${status}`);
+    this.settle(new Map([...flatten(data)].map(([k, op]) => [k, op.v])), body?.rev ?? 0);
+    this.outbox = new Set([...this.outbox].filter((key) => !same(this.mine(key), this.stored.get(key) ?? null)));
+    this.keepUnsent();
+    return true;
   }
 
   /* ───────────── DataRepository ───────────── */
 
+  /** Pick up changes a closed tab never got to send. */
+  private async loadUnsent() {
+    const locks = globalThis.navigator?.locks;
+    const open = new Set(((await locks?.query().catch(() => null))?.held ?? []).map((l) => l.name));
+    void locks?.request(LOCK + this.clientId, () => new Promise(() => undefined)).catch(() => undefined);
+    const { tabs, ops } = await this.cache.loadUnsent((tab) => tab === this.clientId || open.has(LOCK + tab));
+    for (const { base, ...op } of ops) {
+      const key = keyOf(op);
+      if (this.outbox.has(key)) this.show(key, mergeRecord(base, op.v ?? null, this.mine(key)));
+      else {
+        this.stored.set(key, base);
+        this.show(key, op.v);
+        this.outbox.add(key);
+      }
+    }
+    return tabs;
+  }
+
   async load(): Promise<AppData | null> {
+    const taken = await this.loadUnsent().catch(() => []);
     try {
-      const data = await this.fetchState();
+      const { data, rev } = await this.fetchState();
       this.connect();
       if (data) {
-        this.setSynced(data);
-        void this.cache.save(data, new Set(ALL)).catch(() => undefined);
-        return data;
+        const merged = this.reconcile(data, rev);
+        this.keepUnsent(taken);
+        return merged;
       }
       this.serverEmpty = true;
       return null;
@@ -167,9 +376,16 @@ export class SyncRepository implements DataRepository {
       this.setStatus('offline');
       this.scheduleReconnect();
       const stored = await this.cache.load().catch(() => null);
-      const cached = stored ? normalizeData(stored) : null;
-      if (cached) this.setSynced(cached);
-      return cached;
+      if (!stored) return null;
+      const unsent = [...this.outbox].map((key) => ({ key, base: this.stored.get(key), v: this.mine(key) }));
+      this.adopt(normalizeData(stored), 0);
+      for (const { key, base, v } of unsent) {
+        this.stored.set(key, base ?? null);
+        this.show(key, v);
+        this.outbox.add(key);
+      }
+      this.keepUnsent(taken);
+      return unflatten(this.seen.values());
     }
   }
 
@@ -178,53 +394,107 @@ export class SyncRepository implements DataRepository {
     if (this.serverEmpty && changed.size === ALL.length) {
       // First visitor ever: seed the shared workspace (refused if someone else got there first).
       this.serverEmpty = false;
-      this.setSynced(data);
-      try {
-        const { status, body } = await this.http<{ data: AppData }>('/api/init', { method: 'POST', body: JSON.stringify({ data }) }, 20000);
-        if (status === 409 && body?.data) {
-          const theirs = normalizeData(body.data);
-          this.setSynced(theirs);
-          this.handlers?.onReplace(theirs);
-        }
-      } catch {
-        this.offlineStart = true;
-      }
+      this.adopt(data, 0);
+      this.held = [];
+      const seeded = await this.seed(data).catch(() => null);
+      if (seeded == null) this.goOffline();
+      this.release();
+      if (seeded === false) await this.resync();
       return;
     }
-    if (this.offlineStart && !this.synced.get('proposals')?.size) {
+    if (this.offlineStart && !this.seen.size) {
       // A local seed made while offline is never pushed over the shared data.
-      this.setSynced(data);
+      this.adopt(data, 0);
       return;
     }
-    const ops = this.diff(data, changed);
-    if (!ops.length) return;
-    this.queue.push(...ops);
+    this.stage(data, changed);
+    this.keepUnsent();
+    // Let the caller finish first: combining with someone else's change may come right after this.
+    await Promise.resolve();
     await this.send();
   }
 
-  private async send() {
-    if (this.sending || !this.queue.length || this.live === 'offline') return;
-    this.sending = true;
-    try {
-      while (this.queue.length) {
-        const batch = this.queue.slice(0, 400);
-        const { status } = await this.http('/api/ops', { method: 'POST', body: JSON.stringify({ clientId, ops: batch }) }, 15000);
-        if (status !== 200) throw new Error(`ops ${status}`);
-        this.queue.splice(0, batch.length);
+  private send(): Promise<void> {
+    if (this.sending) return this.sending;
+    if (!this.outbox.size || this.held || this.live === 'offline') return Promise.resolve();
+    this.sending = this.drain().finally(() => {
+      this.sending = null;
+    });
+    return this.sending;
+  }
+
+  private async drain() {
+    let size = BATCH;
+    while (!this.held) {
+      const batch: { key: string; op: Sent }[] = [];
+      for (const key of [...this.outbox]) {
+        if (batch.length === size) break;
+        // One save of a record at a time: the next waits until this one is back.
+        if (this.inflight.has(key)) continue;
+        this.outbox.delete(key);
+        const v = this.mine(key);
+        const stored = this.stored.get(key) ?? null;
+        if (same(v, stored) && same(this.agreed.get(key) ?? null, stored)) continue;
+        const i = key.indexOf(':');
+        const op: Sent = { c: key.slice(0, i) as Collection, id: key.slice(i + 1), v, b: this.rev };
+        batch.push({ key, op });
+        this.inflight.set(key, { op, ok: false });
       }
-    } catch {
-      this.setStatus('offline');
-      this.scheduleReconnect();
-    } finally {
-      this.sending = false;
+      if (!batch.length) {
+        this.keepUnsent();
+        return;
+      }
+      const { status } = await this.http('/api/ops', { method: 'POST', body: JSON.stringify({ clientId: this.clientId, ops: batch.map((x) => x.op) }) }, 15000).catch(() => ({ status: 0 }));
+      const waiting = batch.filter(({ key, op }) => this.inflight.get(key)?.op === op);
+      if (status === 200) {
+        for (const { key } of waiting) this.inflight.get(key)!.ok = true;
+        this.keepUnsent();
+        if (waiting.length) this.expect(waiting);
+        continue;
+      }
+      for (const { key } of waiting) this.inflight.delete(key);
+      const refused = status === 400 || status === 413;
+      if (refused && batch.length === 1) {
+        // The server will never take this record (for example it is too large). Go back to the shared version.
+        const { key } = batch[0];
+        this.outbox.delete(key);
+        this.deliver([this.show(key, this.agreed.get(key) ?? null)]);
+        this.keepUnsent();
+        continue;
+      }
+      for (const { key } of waiting) this.outbox.add(key);
+      if (refused) {
+        size = Math.ceil(batch.length / 2);
+        continue;
+      }
+      this.goOffline();
+      return;
     }
   }
 
+  /** Saved, but the live connection should also bring it back. If it doesn't, download everything again. */
+  private expect(batch: { key: string; op: Sent }[]) {
+    setTimeout(() => {
+      if (this.ws?.readyState === 1 && batch.some(({ key, op }) => this.inflight.get(key)?.op === op)) void this.resync(true);
+    }, ECHO_MS);
+  }
+
   async replace(data: AppData): Promise<void> {
-    this.setSynced(data);
-    this.queue = [];
-    void this.cache.clear().then(() => this.cache.save(data, new Set(ALL))).catch(() => undefined);
-    await this.http('/api/replace', { method: 'POST', body: JSON.stringify({ clientId, data }) }, 30000).catch(() => undefined);
+    for (let i = 0; this.held && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+    if (this.held) throw new Error('Still connecting');
+    this.held = [];
+    try {
+      await this.sending;
+      const { status, body } = await this.http<{ rev?: number }>('/api/replace', { method: 'POST', body: JSON.stringify({ clientId: this.clientId, data }) }, 30000);
+      if (status !== 200) throw new Error(`replace ${status}`);
+      this.handlers?.beforeRemote();
+      this.adopt(data, body?.rev ?? this.rev);
+      this.keepUnsent();
+      this.handlers?.onReplace(data);
+      void this.cache.save(data, new Set(ALL)).catch(() => undefined);
+    } finally {
+      this.release();
+    }
   }
 
   async clear(): Promise<void> {
@@ -236,36 +506,26 @@ export class SyncRepository implements DataRepository {
   private connect() {
     if (this.ws && this.ws.readyState <= 1) return;
     if (this.live !== 'live') this.setStatus('connecting');
-    const ws = new WebSocket(`${this.base.replace(/^http/, 'ws')}/api/ws?client=${clientId}`);
+    const ws = new WebSocket(`${this.base.replace(/^http/, 'ws')}/api/ws?client=${this.clientId}`);
     this.ws = ws;
     let ping: ReturnType<typeof setInterval> | null = null;
     ws.onopen = () => {
       ping = setInterval(() => ws.readyState === 1 && ws.send('ping'), 30000);
-      const wasOffline = this.offlineStart || this.retry > 0;
-      this.retry = 0;
       this.setStatus('live');
-      if (wasOffline) void this.resync();
+      // Also on the first connection: something may have changed since the data was loaded.
+      void this.resync();
     };
     ws.onmessage = (e) => {
       if (e.data === 'pong') return;
-      let msg: { t: string; ops?: RemoteOp[]; from?: string; n?: number };
+      let msg: { t: string; ops?: RemoteOp[]; from?: string; n?: number; rev?: number };
       try {
         msg = JSON.parse(String(e.data));
       } catch {
         return;
       }
-      if (msg.t === 'ops' && msg.ops && msg.from !== clientId) {
-        const ops = msg.ops.map(normalizeOp);
-        this.handlers?.onOps(ops);
-        this.apply(ops);
-        // Keep the offline cache current too.
-        const touched = new Set(msg.ops.map((o) => o.c));
-        void Promise.resolve().then(() => this.cacheFromSynced(touched));
-      } else if (msg.t === 'reload' && msg.from !== clientId) {
-        void this.resync();
-      } else if (msg.t === 'presence' && typeof msg.n === 'number') {
-        this.handlers?.onPresence?.(msg.n);
-      }
+      if (msg.t === 'ops' && msg.ops) this.receive(msg.ops, msg.rev, msg.from);
+      else if (msg.t === 'reload' && (msg.rev == null || msg.rev > this.rev)) void this.resync();
+      else if (msg.t === 'presence' && typeof msg.n === 'number') this.handlers?.onPresence?.(msg.n);
     };
     ws.onclose = () => {
       if (ping) clearInterval(ping);
@@ -277,13 +537,9 @@ export class SyncRepository implements DataRepository {
     ws.onerror = () => ws.close();
   }
 
-  private cacheFromSynced(touched: Set<Collection>) {
-    const data = {} as Record<string, unknown>;
-    for (const c of ALL) {
-      const m = this.synced.get(c);
-      data[c] = KEYED[c] ? [...(m?.values() ?? [])] : m?.get('_');
-    }
-    void this.cache.save(data as unknown as AppData, touched).catch(() => undefined);
+  private goOffline() {
+    this.setStatus('offline');
+    this.scheduleReconnect();
   }
 
   private scheduleReconnect() {
@@ -292,38 +548,49 @@ export class SyncRepository implements DataRepository {
     this.retry++;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      this.connect();
+      // A failed request can leave the live connection open, so there may be nothing to reconnect.
+      if (this.ws?.readyState === 1) void this.resync();
+      else this.connect();
     }, delay);
   }
 
-  /** After a disconnect: send queued changes, then take the server's current dataset. */
-  private async resync() {
+  /** Let live changes that waited through, then send what is queued. */
+  private release() {
+    const waiting = this.held ?? [];
+    this.held = null;
+    for (const { ops, rev, from } of waiting) this.receive(ops, rev, from);
+    if (this.resyncAgain) void this.resync();
+    else void this.send();
+  }
+
+  /** Take the server's current dataset, combined with changes not sent yet, and send those. */
+  private async resync(force = false) {
+    if (this.held) {
+      this.resyncAgain = true;
+      return;
+    }
+    this.held = [];
     try {
+      do {
+        this.resyncAgain = false;
+        await this.sending;
+        const { data, rev } = await this.fetchState();
+        this.handlers?.beforeRemote();
+        if (!data) {
+          // Server was empty while we were offline: our data becomes the shared data.
+          if (!(await this.seed(unflatten(this.seen.values())))) this.resyncAgain = true;
+        } else if (force || rev !== this.rev || !rev) {
+          this.handlers?.onReplace(this.reconcile(data, rev));
+        }
+      } while (this.resyncAgain);
       this.offlineStart = false;
-      if (this.live === 'offline') this.setStatus('connecting');
-      const server = await this.fetchState();
-      if (!server) {
-        // Server was empty while we were offline: our data becomes the shared data.
-        const local = {} as Record<string, unknown>;
-        for (const c of ALL) local[c] = KEYED[c] ? [...(this.synced.get(c)?.values() ?? [])] : this.synced.get(c)?.get('_');
-        await this.http('/api/init', { method: 'POST', body: JSON.stringify({ data: local }) }, 20000);
-        return;
-      }
-      if (this.queue.length) {
-        this.setStatus('live');
-        await this.send();
-        if (this.queue.length) return; // still unreachable; try again later
-      }
-      const fresh = await this.fetchState();
-      if (fresh) {
-        this.setSynced(fresh);
-        this.handlers?.onReplace(fresh);
-        void this.cache.save(fresh, new Set(ALL)).catch(() => undefined);
-      }
+      this.retry = 0;
       this.setStatus('live');
     } catch {
-      this.setStatus('offline');
-      this.scheduleReconnect();
+      this.goOffline();
+    } finally {
+      this.release();
     }
   }
 }
+

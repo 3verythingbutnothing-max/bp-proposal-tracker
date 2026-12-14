@@ -1,5 +1,6 @@
 import { TooltipLayer } from './ui/Tooltip';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { searchCustom } from './domain/columns';
 import { fmtDate } from './domain/dates';
 import { useLookups } from './state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from './state/store';
@@ -276,6 +277,7 @@ function IdentityModal() {
 }
 
 function GlobalSearch({ onClose }: { onClose: () => void }) {
+  const customCols = useData((d) => d.settings.customColumns);
   const proposals = useData((d) => d.proposals);
   const L = useLookups();
   const [q, setQ] = useState('');
@@ -285,10 +287,10 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
     const s = q.trim().toLowerCase();
     if (!s) return proposals.filter((p) => p.status === 'active').sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9')).slice(0, 8);
     return proposals
-      .filter((p) => p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)))
+      .filter((p) => p.bpNumber.toLowerCase().includes(s) || p.partNumber.toLowerCase().includes(s) || p.notes.some((n) => n.text.toLowerCase().includes(s)) || searchCustom(p.custom, customCols, s))
       .sort((a, b) => (a.status === b.status ? (b.kickoffDate ?? '').localeCompare(a.kickoffDate ?? '') : a.status === 'active' ? -1 : 1))
       .slice(0, 12);
-  }, [q, proposals]);
+  }, [q, proposals, customCols]);
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => setIdx(0), [q]);
   const choose = (id: string) => {

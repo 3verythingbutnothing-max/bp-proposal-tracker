@@ -249,7 +249,7 @@ select.input { appearance: none; padding-right: 32px; background: var(--surface)
 /* ═══════════════ Popovers / menus ═══════════════ */
 .popover {
   position: fixed; z-index: 120; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg);
-  animation: pop-in var(--t) var(--ease); transform-origin: top left; max-height: min(520px, calc(100vh - 24px)); overflow: auto;
+  animation: pop-in var(--t) var(--ease); transform-origin: top left; max-width: calc(100vw - 16px); max-height: min(520px, calc(100vh - 24px)); overflow: auto;
 }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 .pop-search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); position: sticky; top: 0; background: var(--surface); }
@@ -1655,6 +1655,7 @@ body.is-col-moving, body.is-col-moving * { cursor: grabbing !important; user-sel
 .goal-card-tools { display: flex; align-items: center; gap: 2px; }
 .goal-card-body { display: grid; grid-template-columns: auto minmax(220px, 1fr); gap: 20px 40px; align-items: start; }
 .goal-years { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.goal-years .goal-more-years { width: 150px; flex: none; }
 .goal-year { display: flex; flex-direction: column; gap: 6px; }
 .goal-year .input { width: 104px; }
 .goal-unit { padding-bottom: 10px; }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { diffDays, fmtDate, fmtDateTime, isValidISO, relativeDays } from '../domain/dates';
 import { CORRECTION_REASONS, EXCEPTION_REASONS, TAG_SWATCH } from './uiConstants';
-import { computeComplexity } from '../domain/scoring';
+import { computeComplexity, snapshotResult } from '../domain/scoring';
 import type { Activity, ComplexityInputs, Note, Proposal } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData, useRows } from '../state/store';
@@ -389,7 +389,7 @@ function ComplexityTab({ p }: { p: Proposal }) {
   const cat = L.catById.get(p.category);
   const [draft, setDraft] = useState<ComplexityInputs>(p.complexity);
   const [unlocked, setUnlocked] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null);
   useEffect(() => setDraft(p.complexity), [p.complexity]);
   const completed = p.status === 'completed';
   const snap = p.complexitySnapshot;
@@ -397,13 +397,22 @@ function ComplexityTab({ p }: { p: Proposal }) {
   const live = useMemo(() => computeComplexity(p.complexity, L.config, cat), [p.complexity, L.config, cat]);
   const commit = (next: ComplexityInputs) => {
     setDraft(next);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      store.updateProposal(p.id, { complexity: next }, { undo: `Score ${p.bpNumber}` });
-      if (completed) store.recalculateComplexity(p.id);
-    }, 450);
+    if (pending.current) clearTimeout(pending.current.timer);
+    const run = () => {
+      pending.current = null;
+      store.scoreProposal(p.id, next);
+    };
+    pending.current = { run, timer: setTimeout(run, 450) };
   };
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  // Closing the proposal right after a change still saves it.
+  useEffect(
+    () => () => {
+      if (!pending.current) return;
+      clearTimeout(pending.current.timer);
+      pending.current.run();
+    },
+    [],
+  );
 
   const readOnly = completed && !unlocked;
   const na = !!p.untracked?.includes('complexity');
@@ -452,14 +461,14 @@ function ComplexityTab({ p }: { p: Proposal }) {
               </Button>
             )}
             {!snap && !na && (
-              <Button size="sm" variant="ghost" onClick={() => { store.setTracked(p.id, 'complexity', false); toast('Complexity marked N/A (not tracked)', { action: { label: 'Undo', run: () => store.undo() } }); }}>
+              <Button size="sm" variant="ghost" onClick={() => { store.setTracked(p.id, 'complexity', false); toast('Complexity marked N/A (not tracked)', { action: { label: 'Undo', run: store.undoLatest() } }); }}>
                 Mark N/A
               </Button>
             )}
           </div>
         </div>
       )}
-      <ComplexityScorer inputs={draft} onChange={commit} config={readOnly && snap ? snapConfig : L.config} category={cat} readOnly={readOnly} />
+      <ComplexityScorer inputs={draft} onChange={commit} config={readOnly && snap ? snapConfig : L.config} category={cat} readOnly={readOnly} frozen={readOnly && snap ? snapshotResult(snap, snapConfig, cat) : null} />
     </div>
   );
 }

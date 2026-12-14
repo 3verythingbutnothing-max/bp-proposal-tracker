@@ -8,10 +8,10 @@ export function toggleComplete(id: string) {
   if (t) {
     if (t.status === 'active') {
       store.completeTask(id);
-      toast(`“${t.title}” completed`, { tone: 'success', action: { label: 'Undo', run: () => store.undo() } });
+      toast(`“${t.title}” completed`, { tone: 'success', action: { label: 'Undo', run: store.undoLatest() } });
     } else {
       store.reopenTask(id);
-      toast(`“${t.title}” reopened`, { action: { label: 'Undo', run: () => store.undo() } });
+      toast(`“${t.title}” reopened`, { action: { label: 'Undo', run: store.undoLatest() } });
     }
     return;
   }
@@ -21,14 +21,14 @@ export function toggleComplete(id: string) {
     store.completeProposal(id);
     toast(`${p.bpNumber} completed`, {
       tone: 'success',
-      action: { label: 'Undo', run: () => store.undo() },
+      action: { label: 'Undo', run: store.undoLatest() },
     });
   } else {
     store.reopenProposal(id);
-    toast(`${p.bpNumber} reopened`, { action: { label: 'Undo', run: () => store.undo() } });
+    toast(`${p.bpNumber} reopened`, { action: { label: 'Undo', run: store.undoLatest() } });
   }
 }
 
 export function undoable(message: string) {
-  toast(message, { action: { label: 'Undo', run: () => store.undo() } });
+  toast(message, { action: { label: 'Undo', run: store.undoLatest() } });
 }

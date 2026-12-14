@@ -4,6 +4,7 @@ import { fmtDate, todayISO } from '../domain/dates';
 import { EMPTY_LAYOUT, LTA_TRACKER } from '../domain/columns';
 import { DEFAULT_SETTINGS, REFRESH_TAG_ID, defaultScoringConfig } from '../domain/defaults';
 import { goalTarget, LTA_GOAL_ID } from '../domain/goals';
+import { merge3, revertChange, same } from '../domain/merge';
 import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
 import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
@@ -108,31 +109,36 @@ function customSummary(col: CustomColumn, v: CustomValue): string {
 }
 
 type BoardItem = { kind: 'proposal'; item: Proposal } | { kind: 'task'; item: ActionTask };
-type UndoEntry = { label: string; proposals: Map<string, Proposal | null>; tasks: Map<string, ActionTask | null> };
+/** A record before and after an action; null when it didn't exist. */
+type Change<T> = { before: T | null; after: T | null };
+type UndoEntry = { label: string; proposals: Map<string, Change<Proposal>>; tasks: Map<string, Change<ActionTask>> };
 
-function diffById<T extends { id: string }>(prev: T[], next: T[]): Map<string, T | null> {
+function diffById<T extends { id: string }>(prev: T[], next: T[]): Map<string, Change<T>> {
   const prevById = new Map(prev.map((x) => [x.id, x]));
-  const before = new Map<string, T | null>();
+  const changes = new Map<string, Change<T>>();
   const nextIds = new Set<string>();
   for (const x of next) {
     nextIds.add(x.id);
     const old = prevById.get(x.id);
-    if (old !== x) before.set(x.id, old ?? null);
+    if (old !== x) changes.set(x.id, { before: old ?? null, after: x });
   }
-  for (const [id, old] of prevById) if (!nextIds.has(id)) before.set(id, old);
-  return before;
+  for (const [id, old] of prevById) if (!nextIds.has(id)) changes.set(id, { before: old, after: null });
+  return changes;
 }
 
-function restoreById<T extends { id: string }>(current: T[], before: Map<string, T | null>): T[] {
-  const present = new Set<string>();
-  const out: T[] = [];
-  for (const x of current) {
-    present.add(x.id);
-    if (!before.has(x.id)) out.push(x);
-    else if (before.get(x.id)) out.push(before.get(x.id)!);
+/** Take changes back, keeping anything done to the same records since. Same array when nothing is left to undo. */
+function revertById<T extends { id: string }>(current: T[], changes: Map<string, Change<T>>): T[] {
+  const byId = new Map(current.map((x) => [x.id, x]));
+  let changed = false;
+  for (const [id, { before, after }] of changes) {
+    const now = byId.get(id) ?? null;
+    const next = revertChange(before, after, now);
+    if (same(next, now)) continue;
+    changed = true;
+    if (next) byId.set(id, next);
+    else byId.delete(id);
   }
-  for (const [id, old] of before) if (old && !present.has(id)) out.push(old);
-  return out;
+  return changed ? [...byId.values()] : current;
 }
 
 type Listener = () => void;
@@ -146,15 +152,15 @@ function emptyData(): AppData {
   };
 }
 
-class Store {
+export class Store {
   private state: StoreState = { data: emptyData(), ready: false, saveState: 'idle', storageLabel: '', canUndo: false, live: 'local', online: 0 };
   private listeners = new Set<Listener>();
   private repo: DataRepository | null = null;
   private pending = new Set<Collection>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   /**
-   * Each undo entry records only the records that action changed (id → previous version, or
-   * null when the action created it), so undo never discards unrelated later edits.
+   * Each undo entry records only the records that action changed, before and after, so undo takes
+   * back that change alone and keeps later edits, including other people's.
    */
   private undoStack: UndoEntry[] = [];
   private rowsCache: { key: unknown[]; rows: Row[] } | null = null;
@@ -181,6 +187,7 @@ class Store {
   async init(repo: DataRepository) {
     this.repo = repo;
     repo.listen?.({
+      beforeRemote: () => void this.flush(),
       onOps: (ops) => this.applyRemote(ops),
       onReplace: (data) => this.replaceFromRemote(data),
       onStatus: (live) => {
@@ -213,15 +220,12 @@ class Store {
     }
   }
 
-  /** Records changed by another user. Local edits not yet sent win over incoming versions. */
+  /** Records changed by another user, already combined with this browser's unsent edits. */
   private applyRemote(ops: RemoteOp[]) {
     const d = this.state.data;
     const patch: Partial<AppData> = {};
     const byCol = new Map<Collection, RemoteOp[]>();
-    for (const op of ops) {
-      if (this.repo?.isDirty?.(op.c, op.id, this.localRecord(op.c, op.id))) continue;
-      byCol.set(op.c, [...(byCol.get(op.c) ?? []), op]);
-    }
+    for (const op of ops) byCol.set(op.c, [...(byCol.get(op.c) ?? []), op]);
     if (!byCol.size) return;
     for (const [c, list] of byCol) {
       if (c === 'settings' || c === 'meta') {
@@ -243,13 +247,6 @@ class Store {
     }
     this.state = { ...this.state, data: { ...d, ...patch } };
     this.emit();
-  }
-
-  private localRecord(c: Collection, id: string): unknown {
-    const d = this.state.data;
-    if (c === 'settings' || c === 'meta') return d[c];
-    const key = c === 'scoringVersions' ? 'version' : 'id';
-    return (d[c] as unknown as Record<string, unknown>[]).find((x) => String(x[key]) === id);
   }
 
   private replaceFromRemote(data: AppData) {
@@ -278,6 +275,15 @@ class Store {
     this.schedule();
   }
 
+  /** Make everything `run` changes one undo step. */
+  private oneStep(label: string, run: () => void) {
+    const { proposals, tasks } = this.state.data;
+    const stack = [...this.undoStack];
+    run();
+    const now = this.state.data;
+    this.undoStack = [...stack, { label, proposals: diffById(proposals, now.proposals), tasks: diffById(tasks, now.tasks) }].slice(-40);
+  }
+
   private schedule() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush(), 250);
@@ -296,16 +302,27 @@ class Store {
     this.emit();
   }
 
-  undo(): string | null {
-    const last = this.undoStack.pop();
-    if (!last) return null;
+  /** Take back the latest action, or a given earlier one. Null when there is nothing left to take back. */
+  undo(entry = this.undoStack.at(-1)): string | null {
+    const i = entry ? this.undoStack.lastIndexOf(entry) : -1;
+    if (!entry || i < 0) return null;
+    this.undoStack.splice(i, 1);
+    const { proposals, tasks } = this.state.data;
     const patch: Partial<AppData> = {};
-    if (last.proposals.size) patch.proposals = restoreById(this.state.data.proposals, last.proposals);
-    if (last.tasks.size) patch.tasks = restoreById(this.state.data.tasks, last.tasks);
-    this.commit(patch);
+    const p = revertById(proposals, entry.proposals);
+    const t = revertById(tasks, entry.tasks);
+    if (p !== proposals) patch.proposals = p;
+    if (t !== tasks) patch.tasks = t;
+    if (p !== proposals || t !== tasks) this.commit(patch);
     this.state = { ...this.state, canUndo: this.undoStack.length > 0 };
     this.emit();
-    return last.label;
+    return entry.label;
+  }
+
+  /** Undo for the action just made, for its message: later actions are not affected. */
+  undoLatest(): () => void {
+    const entry = this.undoStack.at(-1);
+    return () => void (entry && this.undo(entry));
   }
 
   /**
@@ -568,9 +585,27 @@ class Store {
   completeProposal(id: string, completedDate?: ISODate) {
     const prev = this.get(id);
     if (!prev || prev.status === 'completed') return;
+    const next = this.completed(prev, completedDate);
+    this.commit(this.renumberBoth(this.mapProposals((p) => (p.id === id ? next : p)), this.state.data.tasks), { undo: `Complete ${prev.bpNumber}` });
+  }
+
+  /** Complete several proposals as one action. Returns how many were active. */
+  completeProposals(ids: string[]): number {
+    const pick = new Set(ids);
+    let n = 0;
+    const proposals = this.mapProposals((p) => {
+      if (!pick.has(p.id) || p.status === 'completed') return p;
+      n++;
+      return this.completed(p);
+    });
+    if (n) this.commit(this.renumberBoth(proposals, this.state.data.tasks), { undo: `Complete ${n} proposals` });
+    return n;
+  }
+
+  private completed(prev: Proposal, completedDate?: ISODate): Proposal {
     const date = completedDate ?? prev.completedDate ?? todayISO();
     const result = computeComplexity(prev.complexity, this.activeConfig, this.category(prev.category));
-    const next: Proposal = {
+    return {
       ...prev,
       status: 'completed',
       completedDate: date,
@@ -579,7 +614,6 @@ class Store {
       activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})${result.complete ? ` — complexity finalized under scoring v${this.activeConfig.version}` : ''}`)],
       updatedAt: now(),
     };
-    this.commit(this.renumberBoth(this.mapProposals((p) => (p.id === id ? next : p)), this.state.data.tasks), { undo: `Complete ${prev.bpNumber}` });
   }
 
   reopenProposal(id: string) {
@@ -661,6 +695,18 @@ class Store {
     next = this.syncRefresh(prev, next);
     this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: `Refresh ${prev.bpNumber}` });
     return true;
+  }
+
+  /** Change scores, counts or Range BOMs. A completed proposal's frozen result is recalculated in the same step. */
+  scoreProposal(id: string, complexity: Proposal['complexity']) {
+    const prev = this.get(id);
+    if (!prev || same(prev.complexity, complexity)) return;
+    const label = `Score ${prev.bpNumber}`;
+    if (prev.status !== 'completed') return this.updateProposal(id, { complexity }, { undo: label });
+    this.oneStep(label, () => {
+      this.updateProposal(id, { complexity });
+      this.recalculateComplexity(id);
+    });
   }
 
   recalculateComplexity(id: string) {
@@ -913,12 +959,13 @@ class Store {
     return cat.id;
   }
 
-  /** Remove a proposal type that no proposal uses. Returns it for Undo, or null if it is in use. */
+  /** Remove a proposal type that no proposal or goal uses. Returns it for Undo, or null if it is in use. */
   removeCategory(id: string): Category | null {
-    const { categories, proposals } = this.state.data;
+    const { categories, proposals, settings } = this.state.data;
     const gone = this.category(id);
     const others = categories.filter((c) => c.id !== id);
-    if (!gone || proposals.some((p) => p.category === id) || !others.some((c) => !c.archived)) return null;
+    const used = proposals.some((p) => p.category === id) || settings.goals.some((g) => g.categoryIds.includes(id));
+    if (!gone || used || !others.some((c) => !c.archived)) return null;
     this.commit({ categories: others });
     return gone;
   }
@@ -954,6 +1001,11 @@ class Store {
     else this.updateCategory(tracker, { columns: layout });
   }
 
+  /** Take back one layout change, keeping anything changed since. */
+  revertColumnLayout(tracker: string, before: ColumnLayout, after: ColumnLayout) {
+    this.setColumnLayout(tracker, revertChange(before, after, this.columnLayout(tracker)) ?? before);
+  }
+
   /* ───────────── goals ───────────── */
 
   get goals(): Goal[] {
@@ -965,12 +1017,26 @@ class Store {
     this.updateSettings({ goals, ...(lta && { ltaGoal: goalTarget(lta, Number(todayISO().slice(0, 4))) }) });
   }
 
-  /** Add (no id) or replace a goal. Returns its id. */
-  saveGoal(goal: Omit<Goal, 'id'> & { id?: string }): string {
+  /**
+   * Add a goal (no id), or change one. `opened` is the goal as it was when the change was started:
+   * what other people changed since is kept. Returns its id, or null when the goal no longer exists.
+   */
+  saveGoal(goal: Omit<Goal, 'id'> & { id?: string }, opened?: Goal): string | null {
     const id = goal.id ?? uid('goal');
     const rec: Goal = { ...goal, id, name: goal.name.trim() };
-    this.setGoals(this.goals.some((g) => g.id === id) ? this.goals.map((g) => (g.id === id ? rec : g)) : [...this.goals, rec]);
+    if (!goal.id) this.setGoals([...this.goals, rec]);
+    else {
+      const now = this.goals.find((g) => g.id === id);
+      if (!now) return null;
+      const next = opened ? merge3(opened, rec, now) : rec;
+      this.setGoals(this.goals.map((g) => (g.id === id ? next : g)));
+    }
     return id;
+  }
+
+  /** Take back one change to a goal, keeping anything changed since. */
+  revertGoal(before: Goal, after: Goal) {
+    this.setGoals(this.goals.map((g) => (g.id === before.id ? revertChange(before, after, g) ?? g : g)));
   }
 
   /** The LTA goal is built in, so it can be changed but not removed. */
@@ -1036,8 +1102,8 @@ class Store {
     return this.state.data.agreements;
   }
 
-  /** Add (no id) or replace (id) an LTA. Returns its id. */
-  saveAgreement(input: Omit<Agreement, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'source'> & { id?: string }): string {
+  /** Add (no id) or change (id) an LTA. What others changed since it was `opened` is kept. Returns its id. */
+  saveAgreement(input: Omit<Agreement, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'source'> & { id?: string }, opened?: Agreement | null): string {
     const list = this.state.data.agreements;
     const prev = input.id ? list.find((a) => a.id === input.id) : undefined;
     const ownerKey = personKey(input.owner);
@@ -1068,7 +1134,8 @@ class Store {
     const outdated = (p: LtaPerson) => !p.employeeId && roles.has(personKey(p)) && roles.get(personKey(p)) !== roleOf(p)!.id;
     const withRole = (p: LtaPerson) => (outdated(p) ? { ...p, role: roles.get(personKey(p)) } : p);
     const others = list.map((a) => (a.id !== rec.id && people(a).some(outdated) ? { ...a, owner: withRole(a.owner), collaborators: a.collaborators.map(withRole) } : a));
-    this.commit({ agreements: prev ? others.map((a) => (a.id === rec.id ? rec : a)) : [...others, rec] });
+    const saved = prev && opened ? { ...merge3(opened, rec, prev), updatedAt: at } : rec;
+    this.commit({ agreements: prev ? others.map((a) => (a.id === rec.id ? saved : a)) : [...others, rec] });
     return rec.id;
   }
 
@@ -1180,6 +1247,7 @@ class Store {
   /* ───────────── data management ───────────── */
 
   importProposals(list: Proposal[]) {
+    if (!list.length) return;
     const proposals = [...this.state.data.proposals];
     for (const p of list) {
       proposals.push(this.syncRefresh(null, normalizeProposal({ ...p, order: this.nextOrder(p.assigneeId, proposals) })));
@@ -1187,33 +1255,38 @@ class Store {
     this.commit({ proposals }, { undo: `Import ${list.length} proposals` });
   }
 
-  replaceAll(data: AppData) {
-    this.undoStack = [];
+  /** Replace everything with a backup. Fails, changing nothing, when a shared workspace can't be reached. */
+  async replaceAll(data: AppData) {
     // Backups made before update notes existed keep the notes already here.
     if (!data.settings?.updateNotes) data = { ...data, settings: { ...data.settings, updateNotes: this.updateNotes } };
     // Backups made before LTAs existed keep the LTAs already here (and don't bring samples back).
     if (!data.agreements) data = { ...data, agreements: this.state.data.agreements, meta: { ...data.meta, ltaSamples: true } };
     const full: AppData = { ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
     if (this.repo?.replace) {
-      this.state = { ...this.state, data: full, canUndo: false };
-      this.emit();
-      void this.repo.replace(full);
+      await this.repo.replace(full);
+      this.clearUndo();
       return;
     }
+    this.undoStack = [];
     this.commit({ ...full });
   }
 
-  async resetDemo() {
+  private clearUndo() {
     this.undoStack = [];
+    this.state = { ...this.state, canUndo: false };
+    this.emit();
+  }
+
+  async resetDemo() {
     const seed = generateSeed(todayISO());
     // Update notes describe the app, not the sample data, so a reset keeps them.
     const data: AppData = { ...seed, settings: { ...seed.settings, updateNotes: this.updateNotes } };
     if (this.repo?.replace) {
-      this.state = { ...this.state, data, canUndo: false };
-      this.emit();
       await this.repo.replace(data);
+      this.clearUndo();
       return;
     }
+    this.undoStack = [];
     if (this.repo) await this.repo.clear();
     this.commit({ ...data });
     await this.flush();

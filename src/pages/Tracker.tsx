@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Row } from '../domain/analytics';
-import type { TrackerColumn } from '../domain/columns';
+import { searchCustom, type TrackerColumn } from '../domain/columns';
 import { downloadText, toCSV } from '../domain/csv';
 import { todayISO } from '../domain/dates';
 import type { CategoryId, RefreshMode, TierCode } from '../domain/types';
@@ -98,6 +98,7 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
     return !!c && !!columnSort(c, L);
   }, [visible, L]);
 
+  const customCols = useData((d) => d.settings.customColumns);
   const list = useMemo(() => {
     const s = search.trim().toLowerCase();
     let out = rows.filter((r) => r.p.category === category);
@@ -106,14 +107,14 @@ function TrackerTable({ category, exportRef }: { category: CategoryId; exportRef
     if (tiers.length) out = out.filter((r) => tiers.includes(r.complexity.notTracked ? 'na' : r.complexity.tier ?? 'none'));
     if (refresh === 'original') out = out.filter((r) => !r.p.isRefresh);
     if (refresh === 'refresh') out = out.filter((r) => r.p.isRefresh);
-    if (s) out = out.filter((r) => r.p.bpNumber.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)));
+    if (s) out = out.filter((r) => r.p.bpNumber.toLowerCase().includes(s) || r.p.partNumber.toLowerCase().includes(s) || r.p.notes.some((n) => n.text.toLowerCase().includes(s)) || searchCustom(r.p.custom, customCols, s));
     const value = sort && sortCol && columnSort(sortCol, L);
     if (value) {
       const keyed = out.map((r) => ({ r, v: value(r) }));
       out = keyed.sort((a, b) => compareSort(a.v, b.v, sort.dir)).map((x) => x.r);
     }
     return out;
-  }, [rows, category, status, emps, tiers, refresh, search, sort, sortCol, L]);
+  }, [rows, category, status, emps, tiers, refresh, search, sort, sortCol, L, customCols]);
 
   // Clear selection of rows no longer visible.
   useEffect(() => {
@@ -304,9 +305,8 @@ function BulkBar({ ids, onClear, onExport }: { ids: string[]; onClear: () => voi
         size="sm"
         disabled={!activeIds.length}
         onClick={() => {
-          const today = todayISO();
-          for (const id of activeIds) store.completeProposal(id, today);
-          toast(`${activeIds.length} proposals completed`, { tone: 'success', action: { label: 'Undo', run: () => activeIds.forEach(() => store.undo()) } });
+          const n = store.completeProposals(activeIds);
+          toast(`${n} proposal${n === 1 ? '' : 's'} completed`, { tone: 'success', action: { label: 'Undo', run: store.undoLatest() } });
         }}
       >
         Mark complete{activeIds.length ? ` (${activeIds.length})` : ''}

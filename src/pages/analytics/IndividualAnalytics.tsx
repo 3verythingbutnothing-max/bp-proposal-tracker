@@ -66,6 +66,7 @@ export function IndividualAnalytics({ scope, employeeId, onSelect }: { scope: An
             <NoData>{emp?.displayName} has no completed proposals in this period with the current filters.</NoData>
           </Panel>
           <PersonLtaPanel scope={scope} employeeId={employeeId} />
+          <GoalsPanel year={scope.year} employeeId={employeeId} />
         </>
       ) : (
         <>

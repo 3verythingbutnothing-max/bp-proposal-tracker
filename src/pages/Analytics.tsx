@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dataYears, makePeriod, type Filters, type Period } from '../domain/analytics';
 import { MONTHS_SHORT } from '../domain/dates';
+import { goalYears } from '../domain/goals';
 import type { TierCode } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { useData, useRows, useToday } from '../state/store';
@@ -57,7 +58,12 @@ export function Analytics() {
     return () => clearTimeout(t);
   }, [focus, st]);
 
-  const years = useMemo(() => dataYears(rows, today), [rows, today]);
+  const goals = useData((d) => d.settings.goals);
+  const agreements = useData((d) => d.agreements);
+  const years = useMemo(() => {
+    const list = [...dataYears(rows, today), ...goals.flatMap(goalYears), ...agreements.map((a) => Number(a.signedDate.slice(0, 4)))];
+    return [Math.min(...list), Math.max(...list)];
+  }, [rows, today, goals, agreements]);
   const viewSlide = useSlideIndicator<HTMLElement>(view);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);

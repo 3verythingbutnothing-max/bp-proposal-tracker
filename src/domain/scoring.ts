@@ -154,6 +154,27 @@ export function snapshotFrom(result: ComplexityResult, capturedAt: string): Comp
   };
 }
 
+/** The calculation behind a frozen result, whatever the proposal type's criteria are today. */
+export function snapshotResult(s: ComplexitySnapshot, config: ComplexityConfig, category?: Pick<Category, 'rangeBomsApply'>): ComplexityResult {
+  return {
+    complete: true,
+    missing: [],
+    breakdown: config.criteria
+      .filter((c) => s.scores[c.id] != null)
+      .map((c) => {
+        const normalized = (s.scores[c.id] - 1) / 4;
+        return { criterion: c, score: s.scores[c.id], derivedFromCount: false, normalized, contribution: normalized * c.weight };
+      }),
+    base: s.base,
+    adjustment: s.adjustment,
+    adjustmentApplies: s.adjustment > 0 || (category?.rangeBomsApply ?? true),
+    final: s.final,
+    rounded: s.rounded,
+    tier: config.tiers.find((t) => t.code === s.tier) ?? null,
+    configVersion: s.configVersion,
+  };
+}
+
 export interface ProposalComplexity {
   final: number | null;
   rounded: number | null;

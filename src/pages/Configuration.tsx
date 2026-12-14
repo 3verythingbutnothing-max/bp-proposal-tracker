@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { buildRows, completedIn, firstPassStats, leadStats, monthlySeries, onTimeStats } from '../domain/analytics';
 import { downloadText, toCSV } from '../domain/csv';
+import { LTA_TRACKER } from '../domain/columns';
 import { fmtDateTime, MONTHS_SHORT, todayISO } from '../domain/dates';
 import { defaultScoringConfig } from '../domain/defaults';
 import { goalTarget, isIndividual } from '../domain/goals';
@@ -10,6 +11,7 @@ import { useLookups, useLtaGoal } from '../state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { ComplexityScorer } from '../ui/ComplexityScorer';
+import { customCsvValue } from '../ui/CustomColumns';
 import { IconArchive, IconChevronDown, IconDownload, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
 import { SlideIndicator, useSlideIndicator } from '../ui/slide';
@@ -501,7 +503,7 @@ function ScoringSection() {
         footer={
           <>
             <Button onClick={() => setConfirmRecalc(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => { const n = store.recalculateAllCompleted(); setConfirmRecalc(false); toast(`${n} completed proposals recalculated under v${L.config.version}`, { tone: 'success', action: { label: 'Undo', run: () => store.undo() } }); }}>
+            <Button variant="primary" onClick={() => { const n = store.recalculateAllCompleted(); setConfirmRecalc(false); toast(`${n} completed proposals recalculated under v${L.config.version}`, { tone: 'success', action: { label: 'Undo', run: store.undoLatest() } }); }}>
               Recalculate
             </Button>
           </>
@@ -638,13 +640,16 @@ function DataSection() {
   const edited = data.proposals.filter((p) => p.source === 'seed' && p.activity.some((a) => a.at > data.meta.seededAt)).length;
 
   const exportAll = () => {
-    const head = ['Internal ID', 'B&P Number', 'Proposal Category', 'Assigned To', 'Status', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Completed By', 'Part Number', 'Line Items', 'Line Item Score', 'Commodity Groups', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Tags', 'Refresh', 'Original Internal ID', 'First Pass', 'Correction Reason', 'Delivery Exception', 'Source', 'Notes'];
+    // Columns only LTAs use have nothing to show here.
+    const custom = data.settings.customColumns.filter((c) => !c.categories.length || c.categories.some((id) => id !== LTA_TRACKER));
+    const head = ['Internal ID', 'B&P Number', 'Proposal Category', 'Assigned To', 'Status', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Completed By', 'Part Number', 'Line Items', 'Line Item Score', 'Commodity Groups', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'Tags', 'Refresh', 'Original Internal ID', 'First Pass', 'Correction Reason', 'Delivery Exception', 'Source', 'Notes', ...custom.map((c) => c.name)];
     const rows = data.proposals.map((p) => [
-      p.id, p.bpNumber, L.catById.get(p.category)?.name, L.empById.get(p.assigneeId)?.displayName, p.status, p.kickoffDate, p.planningStartDate, p.dueDate, p.completedDate,
-      p.completedBy ? L.empById.get(p.completedBy)?.displayName : '', p.partNumber, p.complexity.lineItemCount, p.complexity.scores.lineItems, p.complexity.commodityGroupCount,
+      p.id, p.bpNumber, L.catById.get(p.category)?.name, L.exportName(p.assigneeId), p.status, p.kickoffDate, p.planningStartDate, p.dueDate, p.completedDate,
+      L.exportName(p.completedBy), p.partNumber, p.complexity.lineItemCount, p.complexity.scores.lineItems, p.complexity.commodityGroupCount,
       p.complexity.scores.commodity, p.complexity.scores.supplier, p.complexity.scores.obsolescence, p.complexity.scores.otherEng, p.complexity.rangeBoms,
       p.tagIds.map((t) => L.tagById.get(t)?.name).join('; '), p.isRefresh ? 'Yes' : 'No', p.originalId, p.firstPass.status, p.firstPass.reason, p.deliveryException?.reason, p.source,
       p.notes.map((n) => `[${n.at.slice(0, 10)} ${n.author}] ${n.text}`).join(' | '),
+      ...custom.map((c) => customCsvValue(c, p.custom?.[c.id])),
     ]);
     downloadText(`bp-tracker-all-proposals-${todayISO()}.csv`, toCSV([head, ...rows]));
   };
@@ -677,6 +682,8 @@ function DataSection() {
   const shared = useStore((st) => st.live !== 'local');
   const backup = () => downloadText(`bp-tracker-backup-${todayISO()}.json`, JSON.stringify({ app: 'B&P Proposal Tracker', exportedAt: new Date().toISOString(), data }, null, 2), 'application/json');
 
+  const replaceFailed = () => toast('Nothing was changed: the shared workspace couldn’t be reached. Try again in a moment.', { tone: 'error' });
+
   const onRestoreFile = async (f?: File) => {
     setRestoreErr('');
     if (!f) return;
@@ -699,11 +706,11 @@ function DataSection() {
       <div className="data-stats">
         <div><span className="big-num">{data.proposals.length}</span><span className="big-lbl">proposals stored</span></div>
         <div><span className="big-num">{bySource.seed}</span><span className="big-lbl">synthetic seed records{edited ? ` · ${edited} edited` : ''}</span></div>
-        <div><span className="big-num">{bySource.user}</span><span className="big-lbl">created in this browser</span></div>
+        <div><span className="big-num">{bySource.user}</span><span className="big-lbl">added by the team</span></div>
         <div><span className="big-num">{bySource.import}</span><span className="big-lbl">imported</span></div>
       </div>
       <p className="muted small">
-        Stored in: <b>{storageLabel}</b>. This is local to this browser profile — not a shared database. Synthetic dataset generated {fmtDateTime(data.meta.seededAt)} (seed {data.meta.seed}).
+        Stored in: <b>{storageLabel}</b>. {shared ? 'Everyone who opens the site sees and edits the same data.' : 'Only this browser has this data.'} Synthetic dataset generated {fmtDateTime(data.meta.seededAt)} (seed {data.meta.seed}).
       </p>
       <div className="action-grid">
         <ActionCard title="Import proposals" body="CSV per category with column mapping, preview, validation and duplicate checks." button={<Button icon={<IconUpload size={16} />} onClick={() => setImportOpen(true)}>Import CSV</Button>} />
@@ -712,7 +719,7 @@ function DataSection() {
         <ActionCard title="Back up demonstration data" body="Full JSON snapshot including configuration and scoring versions." button={<Button icon={<IconDownload size={16} />} onClick={backup}>Download backup</Button>} />
         <ActionCard
           title="Restore a backup"
-          body={restoreErr ? <span className="err">{restoreErr}</span> : 'Replaces all data in this browser with a backup file.'}
+          body={restoreErr ? <span className="err">{restoreErr}</span> : shared ? 'Replaces the shared data, for everyone, with a backup file.' : 'Replaces all data in this browser with a backup file.'}
           button={
             <label className="btn btn-secondary btn-md file-btn">
               <IconUpload size={16} />
@@ -732,7 +739,7 @@ function DataSection() {
         footer={
           <>
             <Button onClick={() => setConfirmReset(false)}>Cancel</Button>
-            <Button variant="danger" onClick={async () => { setConfirmReset(false); await store.resetDemo(); toast('Demonstration data reset', { tone: 'success' }); }}>
+            <Button variant="danger" onClick={() => { setConfirmReset(false); store.resetDemo().then(() => toast('Demonstration data reset', { tone: 'success' }), replaceFailed); }}>
               Reset everything
             </Button>
           </>
@@ -740,7 +747,7 @@ function DataSection() {
       >
         <p className="prose">
           {shared && <b>Everyone using the shared workspace will see this reset. </b>}
-          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions stored in this browser, then regenerates the synthetic dataset, including the sample LTAs (LTAs you added are removed too). Update notes on the About page are kept. Download a backup first if you may need it. This cannot be undone.
+          This permanently removes the {bySource.user + bySource.import} proposals you created or imported, all edits, notes, configuration changes and scoring versions, then regenerates the synthetic dataset, including the sample LTAs (LTAs you added are removed too). Update notes on the About page are kept. Download a backup first if you may need it. This cannot be undone.
         </p>
       </Modal>
       <Modal
@@ -751,7 +758,7 @@ function DataSection() {
         footer={
           <>
             <Button onClick={() => setRestore(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => { store.replaceAll(restore!); setRestore(null); toast('Backup restored', { tone: 'success' }); }}>
+            <Button variant="danger" onClick={() => { setRestore(null); store.replaceAll(restore!).then(() => toast('Backup restored', { tone: 'success' }), replaceFailed); }}>
               Replace current data
             </Button>
           </>

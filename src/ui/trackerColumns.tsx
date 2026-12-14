@@ -30,7 +30,7 @@ function changeLayout(tracker: string, next: ColumnLayout, message?: string) {
   const before = store.columnLayout(tracker);
   if (next === before) return;
   store.setColumnLayout(tracker, next);
-  if (message) toast(message, { action: { label: 'Undo', run: () => store.setColumnLayout(tracker, before) } });
+  if (message) toast(message, { action: { label: 'Undo', run: () => store.revertColumnLayout(tracker, before, next) } });
 }
 
 /** False when the name can't be used. */
@@ -140,19 +140,32 @@ export function TrackerHead({
     const sheet = table.current?.parentElement;
     let active = false;
     let drop: Drop | null = null;
+    let at = { clientX: x0, clientY: e.clientY };
+    let frame = 0;
+    // Keeps scrolling while the pointer rests near an edge, at the same speed on any mouse.
+    const scroll = () => {
+      frame = requestAnimationFrame(scroll);
+      if (!sheet) return;
+      const box = sheet.getBoundingClientRect();
+      const step = at.clientX > box.right - 48 ? 14 : at.clientX < box.left + 48 ? -14 : 0;
+      if (!step) return;
+      const was = sheet.scrollLeft;
+      sheet.scrollLeft += step;
+      if (sheet.scrollLeft !== was) aim(at);
+    };
     const move = (ev: PointerEvent) => {
+      at = { clientX: ev.clientX, clientY: ev.clientY };
       if (!active) {
         if (Math.abs(ev.clientX - x0) < 6) return;
         active = true;
         document.body.classList.add('is-col-moving');
         setDrag({ col, drop: null });
+        frame = requestAnimationFrame(scroll);
       }
       if (ghost.current) ghost.current.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 14}px)`;
-      if (sheet) {
-        const box = sheet.getBoundingClientRect();
-        if (ev.clientX > box.right - 48) sheet.scrollLeft += 14;
-        else if (ev.clientX < box.left + 48) sheet.scrollLeft -= 14;
-      }
+      aim(at);
+    };
+    const aim = (ev: { clientX: number }) => {
       const cells = [...(row.current?.querySelectorAll<HTMLElement>('th[data-col]') ?? [])];
       const boxes = cells.map((el) => ({ key: el.dataset.col!, fixed: el.dataset.fixed === 'true', box: el.getBoundingClientRect() }));
       const pinned = boxes.filter((b) => b.fixed).at(-1);
@@ -165,6 +178,7 @@ export function TrackerHead({
       }
     };
     const end = (apply: boolean) => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);

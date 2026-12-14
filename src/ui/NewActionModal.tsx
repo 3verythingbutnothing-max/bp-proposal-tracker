@@ -239,10 +239,12 @@ function NewProposalModal({ open, preset, onClose, header, footSlot }: { open: b
   const existing = bpNumber.trim() ? proposals.filter((p) => p.bpNumber.toLowerCase() === bpNumber.trim().toLowerCase()) : [];
   const errors = {
     bpNumber: !bpNumber.trim() ? 'B&P number is required.' : null,
+    // Someone may have removed or archived the type while this was open.
+    category: !cat || (cat.archived && cat.id !== preset.category) ? 'Choose a proposal type.' : null,
     assignee: !assigneeId ? 'Choose an owner.' : null,
     due: due && kickoff && due < kickoff ? 'Due date is before kickoff.' : null,
   };
-  const valid = !errors.bpNumber && !errors.assignee && !errors.due;
+  const valid = !errors.bpNumber && !errors.category && !errors.assignee && !errors.due;
 
   const submit = () => {
     setTouched(true);
@@ -316,7 +318,7 @@ function NewProposalModal({ open, preset, onClose, header, footSlot }: { open: b
             </button>
           </div>
         )}
-        <Field label="Proposal category" required>
+        <Field label="Proposal category" required hint={touched && errors.category ? <span className="err">{errors.category}</span> : undefined}>
           <div className="cat-choice" role="radiogroup" aria-label="Proposal category">
             {L.categories.filter((c) => !c.archived || c.id === preset.category).map((c) => (
               <button
@@ -451,7 +453,7 @@ export function AddRefreshModal({ proposalId, onClose }: { proposalId: string | 
     onClose();
     toast(`Refresh added to ${p.bpNumber}. It's back on ${L.empById.get(assigneeId)?.displayName}'s board.`, {
       tone: 'success',
-      action: { label: 'Undo', run: () => store.undo() },
+      action: { label: 'Undo', run: store.undoLatest() },
     });
   };
   return (

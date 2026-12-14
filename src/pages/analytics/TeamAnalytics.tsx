@@ -67,6 +67,7 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
             <NoData>Nothing was completed in this period with the current filters. Choose another month, YTD, or clear filters.</NoData>
           </Panel>
           <TeamLtaPanel scope={scope} onEmployee={onEmployee} />
+          <GoalsPanel year={scope.year} />
         </>
       ) : (
         <>
@@ -548,7 +549,7 @@ export function Trends({ scope, employeeId }: { scope: AnalyticsScope; employeeI
         title={`Monthly volume by category — ${catMode === 'completed' ? 'completed output' : 'incoming demand'}`}
         actions={<Segmented size="sm" label="Volume basis" value={catMode} onChange={setCatMode} options={[{ value: 'completed', label: 'Completed' }, { value: 'incoming', label: 'Incoming' }]} />}
       >
-        <LineChart ariaLabel="Monthly volume by category" futureFrom={futureFrom} series={L.categories.map((c) => ({ key: c.id, label: c.name, color: c.color, points: val(catMode, { ...base, categoryIds: [c.id] }) }))} />
+        <LineChart ariaLabel="Monthly volume by category" futureFrom={futureFrom} series={L.categories.filter((c) => !scope.dims.categoryIds.length || scope.dims.categoryIds.includes(c.id)).map((c) => ({ key: c.id, label: c.name, color: c.color, points: val(catMode, { ...base, categoryIds: [c.id] }) }))} />
       </Panel>
       <Panel
         title={`Monthly ${metric.label.toLowerCase()}`}

@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LTA_TRACKER, type TrackerColumn } from '../domain/columns';
+import { LTA_TRACKER, searchCustom, type TrackerColumn } from '../domain/columns';
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDate } from '../domain/dates';
-import { goalTarget } from '../domain/goals';
+import { goalTarget, goalYears } from '../domain/goals';
 import { countsTowardGoal, goalProgress, involves, ltaStatus, personKey, personName, roleOf, type LtaStatus } from '../domain/lta';
 import type { Agreement } from '../domain/types';
-import { useLookups, useLtaGoal, type Lookups } from '../state/hooks';
+import { useLookups, useLtaGoal, useMediaQuery, type Lookups } from '../state/hooks';
 import { store, useData, useToday } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { IconDownload, IconPlus, IconSearch, IconX } from '../ui/icons';
@@ -57,7 +57,7 @@ export function Ltas() {
     for (const a of agreements) c[ltaStatus(a, today, windowDays)]++;
     return c;
   }, [agreements, today, windowDays]);
-  const years = useMemo(() => [...new Set([thisYear, ...agreements.map((a) => Number(a.signedDate.slice(0, 4)))])].sort((a, b) => b - a), [agreements, thisYear]);
+  const years = useMemo(() => [...new Set([thisYear, ...goalYears(ltaGoal), ...agreements.map((a) => Number(a.signedDate.slice(0, 4)))])].sort((a, b) => b - a), [agreements, ltaGoal, thisYear]);
   const peopleOptions = useMemo(() => {
     const m = new Map<string, { value: string; label: string; color?: string }>();
     for (const e of L.employees) m.set(`emp:${e.id}`, { value: `emp:${e.id}`, label: e.displayName, color: e.color });
@@ -65,6 +65,8 @@ export function Ltas() {
     return [...m.values()];
   }, [agreements, L.employees]);
 
+  const customCols = useData((d) => d.settings.customColumns);
+  const narrow = useMediaQuery('(max-width: 820px)');
   const q = search.trim().toLowerCase();
   const list = agreements
     .filter((a) => status === 'all' || statusOf(a) === status)
@@ -78,7 +80,8 @@ export function Ltas() {
         a.partNumbers.some((p) => p.toLowerCase().includes(q)) ||
         [a.owner, ...a.collaborators].some((p) => personName(p, L.empById).toLowerCase().includes(q)) ||
         a.notes.toLowerCase().includes(q) ||
-        a.fileRef.toLowerCase().includes(q),
+        a.fileRef.toLowerCase().includes(q) ||
+        searchCustom(a.custom, customCols, q),
     )
     .sort((a, b) => (sort && sortValue ? compareSort(sortValue(a), sortValue(b), sort.dir) : 0) || b.signedDate.localeCompare(a.signedDate));
   const samples = agreements.filter((a) => a.source === 'seed').length;
@@ -226,7 +229,7 @@ export function Ltas() {
         </div>
       ) : (
         <>
-          <div className="sheet lta-sheet">
+          {!narrow && <div className="sheet lta-sheet">
             <table ref={table} className="sheet-table lta-table" style={{ width: visible.reduce((n, c) => n + widths.widthOf(c), 0) }}>
               <colgroup>
                 {/* The last column takes any spare room. */}
@@ -262,9 +265,9 @@ export function Ltas() {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
 
-          <ul className="lta-cards" aria-label="LTAs">
+          {narrow && <ul className="lta-cards" aria-label="LTAs">
             {list.map((a) => (
               <li key={a.id}>
                 <button type="button" className={cx('lta-card', `is-${statusOf(a)}`)} onClick={() => setEditor({ agreement: a })}>
@@ -298,7 +301,7 @@ export function Ltas() {
                 </button>
               </li>
             )}
-          </ul>
+          </ul>}
 
           <div className="sheet-foot">
             <span>

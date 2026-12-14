@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LTA_TRACKER } from '../domain/columns';
 import { diffDays, fmtDate, todayISO } from '../domain/dates';
 import { goalTarget } from '../domain/goals';
@@ -256,12 +256,15 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
   const allColumns = useData((d) => d.settings.customColumns);
   const customColumns = useMemo(() => columnsFor(allColumns, LTA_TRACKER), [allColumns]);
   const [tried, setTried] = useState(false);
+  /** The LTA as it was when the dialog opened, to keep what others change meanwhile. */
+  const opened = useRef<Agreement | null>(null);
   const suppliers = useData((d) => d.agreements);
   const supplierList = useMemo(() => [...new Set(suppliers.map((a) => a.supplier))].sort(), [suppliers]);
 
   useEffect(() => {
     if (!open) return;
     setSupplier(agreement?.supplier ?? '');
+    opened.current = agreement;
     setParts(agreement?.partNumbers.join('\n') ?? '');
     const me = L.activeEmployees.find((e) => e.displayName === store.actor());
     setOwner(agreement ? [agreement.owner] : me ? [fromEmployee(me)] : []);
@@ -290,7 +293,7 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
   const save = () => {
     setTried(true);
     if (issues.length) return;
-    store.saveAgreement({ id: agreement?.id, supplier, partNumbers: partList, owner: owner[0], collaborators: collabs, signedDate: signed!, countsTowardGoal: inGoal, expiresDate: expires, fileRef, notes, custom });
+    store.saveAgreement({ id: agreement?.id, supplier, partNumbers: partList, owner: owner[0], collaborators: collabs, signedDate: signed!, countsTowardGoal: inGoal, expiresDate: expires, fileRef, notes, custom }, opened.current);
     toast(agreement ? 'LTA updated' : `${supplier.trim()} LTA added`, { tone: 'success' });
     onClose();
   };

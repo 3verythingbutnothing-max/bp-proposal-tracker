@@ -13,9 +13,10 @@ import { store } from './state/store';
 
 void openRepository().then((repo) => store.init(repo));
 
-window.addEventListener('beforeunload', () => {
-  void store.flush();
-});
+// Save edits still waiting when the page is closed or, on phones, put in the background.
+const saveNow = () => void store.flush();
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveNow());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

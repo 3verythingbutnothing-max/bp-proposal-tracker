@@ -46,7 +46,7 @@ export const IMPORT_FIELDS: { key: ImportField; label: string; aliases: string[]
   { key: 'commodity', label: 'Commodity Group Score', aliases: ['commodity group score', 'commodity score', 'commodity'] },
   { key: 'supplier', label: 'New Supplier Score', aliases: ['new supplier score', 'supplier score', 'supplier'] },
   { key: 'obsolescence', label: 'Obsolescence Score', aliases: ['obsolescence score', 'obsolescence'] },
-  { key: 'otherEng', label: 'Other Engineering Support Score', aliases: ['other engineering support score', 'other engineering score', 'other engineering'] },
+  { key: 'otherEng', label: 'Other Engineering Support Score', aliases: ['other engineering support score', 'other eng support score', 'other eng support', 'other eng score', 'other eng', 'other engineering score', 'other engineering'] },
   { key: 'rangeBoms', label: 'Range BOMs', aliases: ['range boms', 'range bom', 'ranges', 'range', 'range bom count', '# range boms', 'number of range boms'] },
   { key: 'notes', label: 'Notes', aliases: ['notes', 'note', 'comments', 'comment', 'status', 'remarks'] },
   { key: 'tags', label: 'Tags', aliases: ['tags', 'tag', 'labels'] },
@@ -69,16 +69,19 @@ export function autoMap(headers: string[], custom: CustomColumn[] = [], renamed:
   const out: MapTarget[] = headers.map(() => 'ignore');
   const ns = headers.map(norm);
   const own = new Map(Object.entries(renamed).map(([key, label]) => [norm(label), key]));
+  // The tracker's own headings come first, so "Status" never takes the place of "Notes".
+  ns.forEach((n, i) => {
+    const key = own.get(n);
+    const field = n ? IMPORT_FIELDS.find((f) => !used.has(f.key) && (key ? f.key === key : norm(f.label) === n)) : undefined;
+    if (!field) return;
+    used.add(field.key);
+    out[i] = field.key;
+  });
+  // A column the team renamed that isn't imported (a calculated one) is left out, whatever its new name looks like.
+  const skip = (n: string) => !n || DERIVED.includes(n) || own.has(n);
   // Pass 1: exact matches.
   ns.forEach((n, i) => {
-    if (!n) return;
-    const field = own.has(n) ? IMPORT_FIELDS.find((f) => f.key === own.get(n) && !used.has(f.key)) : undefined;
-    if (field) {
-      used.add(field.key);
-      out[i] = field.key;
-      return;
-    }
-    if (DERIVED.includes(n)) return;
+    if (out[i] !== 'ignore' || skip(n)) return;
     const hit = IMPORT_FIELDS.find((f) => !used.has(f.key) && f.aliases.includes(n));
     const cc = !hit && custom.find((c) => !used.has(`custom:${c.id}`) && norm(c.name) === n);
     const t: MapTarget | null = hit ? hit.key : cc ? `custom:${cc.id}` : null;
@@ -89,7 +92,7 @@ export function autoMap(headers: string[], custom: CustomColumn[] = [], renamed:
   });
   // Pass 2: the header contains a longer alias (e.g. "Date Completed (MM/DD)").
   ns.forEach((n, i) => {
-    if (out[i] !== 'ignore' || !n || DERIVED.some((d) => n === d || n.startsWith(`${d} `))) return;
+    if (out[i] !== 'ignore' || skip(n) || DERIVED.some((d) => n === d || n.startsWith(`${d} `))) return;
     let best: { key: ImportField; len: number } | null = null;
     for (const f of IMPORT_FIELDS) {
       if (used.has(f.key)) continue;
@@ -115,7 +118,7 @@ export function guessCategory(name: string, categories: Category[]): Category | 
 /** Column titles of the blank template for a proposal type, using its own column names. */
 export function templateHeaders(columns: { key: string; label: string; custom?: CustomColumn }[]): string[] {
   const importable = columns.filter((c) => c.custom || IMPORT_FIELDS.some((f) => f.key === c.key));
-  const names = importable.filter((c) => c.key !== 'tags' && c.key !== 'refresh').map((c) => c.label);
+  const names = importable.map((c) => c.label);
   if (!importable.some((c) => c.key === 'firstPass')) names.push('First-Pass Accuracy');
   return names;
 }
@@ -205,7 +208,7 @@ function parseCustom(col: CustomColumn, raw: string): CustomValue {
 function parseFirstPass(raw: string): FirstPass['status'] | null {
   const s = raw.trim().toLowerCase();
   if (!s || s === 'n/a' || s === 'na' || s === '-') return null;
-  if (/^(y|yes|true|1|accurate|first pass accurate|pass|ok)$/.test(s)) return 'accurate';
+  if (/^(y|yes|true|1|accurate|first.pass accurate|pass|ok)$/.test(s)) return 'accurate';
   if (/^(n|no|false|0|corrections?( required)?|fail|revised|rework)/.test(s)) return 'corrections';
   return null;
 }
@@ -227,10 +230,19 @@ function matchEmployee(v: string, employees: Employee[]): Employee | undefined {
   if (!n) return undefined;
   // "Last, First" → "First Last"
   const flipped = n.includes(',') ? n.split(',').map((x) => x.trim()).reverse().join(' ') : n;
-  return (
-    employees.find((e) => [e.displayName, e.fullName, e.initials].some((x) => x.toLowerCase() === n || x.toLowerCase() === flipped)) ??
-    employees.find((e) => e.fullName.toLowerCase().startsWith(flipped))
-  );
+  const is = (x: string) => x.toLowerCase() === n || x.toLowerCase() === flipped;
+  // The most exact kind of match that finds anyone decides. Two people there means it has to be asked.
+  for (const test of [(e: Employee) => is(e.fullName), (e: Employee) => is(e.displayName), (e: Employee) => is(e.initials), (e: Employee) => e.fullName.toLowerCase().startsWith(flipped)]) {
+    const hits = employees.filter(test);
+    if (hits.length) return hits.length === 1 ? hits[0] : undefined;
+  }
+  return undefined;
+}
+
+/** Whether a name in a file could be more than one person on the team. */
+export function isAmbiguousName(name: string, employees: Employee[]): boolean {
+  const n = name.trim().toLowerCase();
+  return !matchEmployee(name, employees) && employees.some((e) => [e.fullName, e.displayName, e.initials].some((x) => x.toLowerCase() === n) || e.fullName.toLowerCase().startsWith(n));
 }
 
 /** Accepts YYYY-MM-DD, M/D/YYYY, M/D/YY and Excel serial day numbers. */
@@ -319,7 +331,8 @@ export function buildCandidates(opts: {
     .filter((x): x is { i: number; col: CustomColumn } => !!x.col);
   const findCat = (v: string) => {
     const n = norm(v);
-    const exact = categories.find((c) => norm(c.name) === n || c.id === n);
+    // Names before ids: a type keeps its id when it is renamed, so an id can read like another type's name.
+    const exact = categories.find((c) => c.name.trim().toLowerCase() === v.trim().toLowerCase()) ?? categories.find((c) => norm(c.name) === n) ?? categories.find((c) => c.id === v.trim());
     if (exact) return exact;
     // "Nuclear" for "Commercial Nuclear", as long as only one type could be meant.
     const partial = categories.filter((c) => ` ${norm(c.name)} `.includes(` ${n} `));
@@ -345,7 +358,7 @@ export function buildCandidates(opts: {
     const skipped = !!empRaw && opts.nameMap?.[empRaw.toLowerCase()] === 'skip';
     if (!empRaw) errors.push('Missing Assigned To');
     else if (skipped) warnings.push(`“${empRaw}” set to skip — not imported`);
-    else if (!emp) errors.push(`Unknown employee “${empRaw}”`);
+    else if (!emp) errors.push(isAmbiguousName(empRaw, employees) ? `More than one person matches “${empRaw}”` : `Unknown employee “${empRaw}”`);
 
     const date = (f: ImportField, label: string) => {
       const v = parseDate(get(f));
@@ -376,17 +389,19 @@ export function buildCandidates(opts: {
       if (Number.isFinite(n) && n >= 0) complexity.rangeBoms = Math.floor(n);
       else warnings.push(`Range BOMs “${rb}” is not a number`);
     }
-    const missingScores = Object.values(complexity.scores).filter((s) => s == null).length;
+    // Only the scores this proposal type uses.
+    const criteria = cat?.criteria ?? SCORE_FIELDS;
+    const missingScores = criteria.filter((k) => complexity.scores[k] == null).length;
     const isDone = !!completed;
     // Completed work with no scores at all never tracked complexity (older sheets): N/A, not "unscored".
     const untracked: UntrackedField[] = [];
-    if (isDone && missingScores === 5) untracked.push('complexity');
+    if (isDone && missingScores === criteria.length) untracked.push('complexity');
     if (isDone && complexity.rangeBoms == null && (!fileHasRange || untracked.includes('complexity'))) untracked.push('rangeBoms');
     const fpRaw = get('firstPass');
     const fp = parseFirstPass(fpRaw);
     if (fpRaw && !fp && !/^(n\/?a|-)$/i.test(fpRaw)) warnings.push(`First-pass “${fpRaw}” not recognized — marked N/A`);
     if (isDone && !fp) untracked.push('firstPass');
-    if (missingScores > 0 && missingScores < 5) warnings.push(`${missingScores} complexity score${missingScores > 1 ? 's' : ''} missing — assessment incomplete`);
+    if (missingScores > 0 && missingScores < criteria.length) warnings.push(`${missingScores} complexity score${missingScores > 1 ? 's' : ''} missing — assessment incomplete`);
     const custom: Record<string, CustomValue> = {};
     for (const { i: ci, col } of customTargets) {
       const v = parseCustom(col, cells[ci] ?? '');

@@ -83,6 +83,8 @@ function AddType({ taken }: { taken: (name: string) => boolean }) {
 
 function TypeCard({ c, used, lastInUse, order, taken }: { c: Category; used: number; lastInUse: boolean; order: React.ReactNode; taken: (name: string, except?: string) => boolean }) {
   const L = useLookups();
+  const goals = useData((d) => d.settings.goals).filter((g) => g.categoryIds.includes(c.id));
+  const removable = used === 0 && goals.length === 0;
   const up = (patch: Partial<Category>) => store.updateCategory(c.id, patch);
   const rename = (name: string) => {
     if (taken(name, c.id)) {
@@ -143,6 +145,7 @@ function TypeCard({ c, used, lastInUse, order, taken }: { c: Category; used: num
         <span className="muted small">
           {c.archived && 'Archived · '}
           {used} proposal{used === 1 ? '' : 's'}
+          {goals.length > 0 && ` · used in goals: ${goals.map((g) => g.name).join(', ')}`}
         </span>
         <span className="cat-card-actions">
           <a className="btn btn-ghost btn-sm" href={`#/config?section=columns&tracker=${c.id}`}>
@@ -153,12 +156,12 @@ function TypeCard({ c, used, lastInUse, order, taken }: { c: Category; used: num
             <Button size="sm" variant="ghost" onClick={() => store.archiveCategory(c.id, false)}>
               Restore
             </Button>
-          ) : used > 0 ? (
+          ) : !removable ? (
             <Button size="sm" variant="ghost" icon={<IconArchive size={15} />} disabled={lastInUse} onClick={archive}>
               Archive
             </Button>
           ) : null}
-          {used === 0 && (
+          {removable && (
             <Button size="sm" variant="ghost" icon={<IconTrash size={15} />} disabled={lastInUse} onClick={remove}>
               Remove
             </Button>

@@ -1,4 +1,4 @@
-import type { Category, ColumnLayout, CriterionId, CustomColumn } from './types';
+import type { Category, ColumnLayout, CriterionId, CustomColumn, CustomValue } from './types';
 
 /**
  * Tracker columns. A tracker is a proposal type's tab or the LTAs page. Each has a list of
@@ -29,6 +29,11 @@ export interface TrackerColumn extends ColumnSpec {
 }
 
 export const EMPTY_LAYOUT: ColumnLayout = { order: [], hidden: [], shown: [], labels: {} };
+
+/** Whether a search (lowercase) matches something typed in a custom column. */
+export function searchCustom(values: Record<string, CustomValue> | undefined, columns: CustomColumn[], q: string): boolean {
+  return !!values && columns.some((c) => c.type !== 'checkbox' && values[c.id] != null && String(values[c.id]).toLowerCase().includes(q));
+}
 
 export const customKey = (id: string) => `cc:${id}`;
 

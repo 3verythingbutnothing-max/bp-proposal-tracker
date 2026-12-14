@@ -65,7 +65,10 @@ In a relational backend these become separate tables (`proposal_tags`, `proposal
 - `IndexedDbRepository` stores one object store per collection plus a key/value store for settings and meta.
 - `MemoryRepository` is the fallback when IndexedDB is unavailable (some private-browsing modes), and is used by the tests.
 
-- `SyncRepository` (when `VITE_SYNC_URL` is set) loads the shared dataset from `GET /api/state`, diffs each save record-by-record against the last state agreed with the server and posts only changed records to `/api/ops`. A WebSocket delivers other users' changes, which the store applies in place (`applyRemote`); records with unsent local edits keep the local version. Offline, changes queue and the IndexedDB cache keeps working; on reconnect the queue is sent and the dataset re-read. Reset and restore use `/api/replace`, which makes every client reload.
+- `SyncRepository` (when `VITE_SYNC_URL` is set) loads the shared dataset from `GET /api/state`, compares each save record by record with what it last had, and posts only changed records to `/api/ops`. A WebSocket delivers every save in the order the server stored it, our own included. Reset and restore use `/api/replace`, which makes every client download everything again; they report a failure and change nothing when the server can't be reached.
+- **People editing at once.** The server keeps only the last version of a record, so a save can overwrite one its author hadn't seen. Each save says which revision it was based on (`b`). Every browser uses that to work out what the save changed and applies only that (`mergeRecord` in `src/domain/merge.ts`), in the same order, so all of them get the same record: different fields are both kept, and for the same field the later save wins. If the result differs from what the server stored, the author of the save sends it, or another browser does a few seconds later.
+- **Offline.** Unsent records are kept in IndexedDB per tab with the version they were based on. They are combined with the server's data on reconnect, or the next time the site is opened in that browser if the tab was closed. Web Locks tell which tabs are still open.
+- **Undo and open forms** use the same merge: `revertChange` takes back only values still as that change left them, and saving a goal or an LTA sends only what was changed in the form.
 - The Worker (`server/src/index.ts`) accepts requests only from the allowed browser origins, validates collections, ids and sizes, stores one Durable Object key per record and broadcasts changes and presence. There is no authentication.
 
 Without a sync server the app is browser-local: each browser profile has its own copy.
@@ -85,7 +88,7 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 These three are data, not code, so they can be changed in the app and are shared like any other record.
 
 - **Columns** (`src/domain/columns.ts`). Each tracker has a list of `ColumnSpec`s (`proposalColumns(category)` or `LTA_COLUMNS`, plus custom columns) and an optional saved `ColumnLayout` of order, hidden columns, extras shown and renamed headings. `resolveColumns` combines the two, so a column added later in code appears in its usual place in layouts saved earlier. Proposal layouts are stored on the `Category`, the LTA layout in `settings.ltaColumns`. The heading row, its menu, the Columns button and the Configuration page all use `src/ui/trackerColumns.tsx`. To add a built-in column: add it to `proposalColumns`, its width, alignment and sort value to `src/pages/tracker/columnView.ts`, and its cell and CSV value to `src/pages/tracker/cells.tsx` (for LTAs, `LTA_COLUMNS` and `src/pages/ltas/columns.tsx`).
-- **Proposal types.** A type is a `Category` record with any id; nothing in the app lists the types by name. A type with proposals can be archived but not removed: its proposals stay in analytics, and its tab stays while it has active work.
+- **Proposal types.** A type is a `Category` record with any id; nothing in the app lists the types by name. A type with proposals, or one a goal is limited to, can be archived but not removed: its proposals stay in analytics, and its tab stays while it has active work.
 - **Goals** (`src/domain/goals.ts`). A year without its own target carries on from the latest earlier one, and editing a past year does not change the years after it. Goals are for the team; `individual` adds per-person targets (an even share for counts, the team target for averages, unless set). To add something to measure: add it to `GoalMetric`, `GOAL_METRICS` and `measure`. The LTA goal has a fixed id (`goal-ltas`) and its number is also written to `settings.ltaGoal` for browsers still on an older version.
 
 ## Performance
@@ -106,7 +109,7 @@ Tracker and LTA rows are memoized components, and `store.rows()` caches the deri
 
 ## Data saved by an older version
 
-`src/domain/normalize.ts` fills in fields added since a workspace was saved. With live sync this must happen where data enters (`src/data/sync.ts`), before a record is remembered as synced: unsent edits are detected by object identity, so filling in a field later makes the record look locally edited and other people's changes to it are skipped.
+`src/domain/normalize.ts` fills in fields added since a workspace was saved. With live sync this must happen where data enters (`src/data/sync.ts`), before a record is remembered as synced. Filling in a field later would make the record look edited here and send it to everyone. Saves from browsers still on an older version carry no `b` and are taken as they are.
 
 ## Long-term agreements
 
