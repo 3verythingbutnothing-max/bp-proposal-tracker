@@ -10,7 +10,7 @@
                  ▼                               │ reads
  ┌──────────── Store (src/state/store.ts) ───────┴───────┐
  │ single in-memory AppData · undo stack · activity log   │
- │ derived Rows (memoised) ──► Analytics layer            │
+ │ derived Rows (memoized) ──► Analytics layer            │
  └───────────────┬────────────────────────────────────────┘
                  │ DataRepository interface (src/data/repository.ts)
      ┌───────────┴───────────┐
@@ -21,15 +21,15 @@
 ```
 
 - **One source of truth.** `AppData` holds employees, categories, tags, proposals, scoring versions and settings. The board, tracker, drawer, Overview and Analytics all read from it and write through store actions. No page keeps its own copy.
-- **Pure domain layer** (`src/domain/`): no React and no storage. `scoring.ts` holds the complexity engine and config validation, `analytics.ts` every KPI, `dates.ts` calendar and business-day maths, `importer.ts` and `csv.ts` spreadsheet I/O. Unit tests cover all of them.
-- **Derived rows.** `buildRows()` turns each proposal into a `Row` holding its owner of record, complexity (snapshot or live), lead time with any missing-data reason, raw and adjusted on-time status, and overdue state. It is memoised on the inputs that affect it, so every chart reconciles to the same numbers.
+- **Pure domain layer** (`src/domain/`): no React and no storage. `scoring.ts` holds the complexity engine and config validation, `analytics.ts` every KPI, `dates.ts` calendar and business-day math, `columns.ts` tracker column layouts, `goals.ts` yearly goals, `importer.ts` and `csv.ts` spreadsheet I/O. Unit tests cover all of them.
+- **Derived rows.** `buildRows()` turns each proposal into a `Row` holding its owner of record, complexity (snapshot or live), lead time with any missing-data reason, raw and adjusted on-time status, and overdue state. It is memoized on the inputs that affect it, so every chart reconciles to the same numbers.
 
 ## Data model (`src/domain/types.ts`)
 
 | Entity | Implementation |
 |---|---|
-| Employees | `Employee` (`id`, names, initials, colour, `active`, bucket `order`) |
-| Proposal categories | `Category` (colour, Range BOM applicability, Planning Start field, lead-time baseline, applicable criteria) |
+| Employees | `Employee` (`id`, names, initials, color, `active`, bucket `order`) |
+| Proposal types | `Category` (name, color, order, `archived`, column layout, Range BOM applicability, Planning Start field, lead-time baseline, applicable criteria) |
 | Tags / proposal tags | `Tag`; many-to-many via `Proposal.tagIds` |
 | Proposals | `Proposal`. The stable `id` is the key; `bpNumber` may repeat |
 | Notes | `Proposal.notes[]` (timestamp, simulated author, pinned, edited) |
@@ -37,9 +37,10 @@
 | Complexity criteria / definitions | `ComplexityConfig.criteria[]` (weights, five definitions, numeric thresholds, provisional flags) |
 | Complexity assessments | `Proposal.complexity` (inputs: counts, 1–5 scores, Range BOMs) |
 | Complexity configuration versions | `AppData.scoringVersions[]`; the highest version is active |
-| Finalised assessments | `Proposal.complexitySnapshot` (frozen at completion, with `configVersion`) |
+| Finalized assessments | `Proposal.complexitySnapshot` (frozen at completion, with `configVersion`) |
 | Delivery exceptions | `Proposal.deliveryException` (reason, recorded at and by, notes) |
 | Refresh relationships | `Proposal.isRefresh` + `Proposal.originalId` |
+| Goals | `Goal` (metric, target, per-year targets, proposal types, individual targets) in `Settings.goals` |
 | Application settings | `Settings` |
 
 In a relational backend these become separate tables (`proposal_tags`, `proposal_notes`, `proposal_activity`, `complexity_assessments`, `delivery_exceptions`) with the same fields.
@@ -79,11 +80,24 @@ Recommended path, in order of preference:
 
 None of this has been provisioned. It needs corporate IT, security and data-governance approval before any real proposal data is entered.
 
+## Columns, proposal types and goals
+
+These three are data, not code, so they can be changed in the app and are shared like any other record.
+
+- **Columns** (`src/domain/columns.ts`). Each tracker has a list of `ColumnSpec`s (`proposalColumns(category)` or `LTA_COLUMNS`, plus custom columns) and an optional saved `ColumnLayout` of order, hidden columns, extras shown and renamed headings. `resolveColumns` combines the two, so a column added later in code appears in its usual place in layouts saved earlier. Proposal layouts are stored on the `Category`, the LTA layout in `settings.ltaColumns`. The heading row, its menu, the Columns button and the Configuration page all use `src/ui/trackerColumns.tsx`. To add a built-in column: add it to `proposalColumns`, its width, alignment and sort value to `src/pages/tracker/columnView.ts`, and its cell and CSV value to `src/pages/tracker/cells.tsx` (for LTAs, `LTA_COLUMNS` and `src/pages/ltas/columns.tsx`).
+- **Proposal types.** A type is a `Category` record with any id; nothing in the app lists the types by name. A type with proposals can be archived but not removed: its proposals stay in analytics, and its tab stays while it has active work.
+- **Goals** (`src/domain/goals.ts`). A year without its own target carries on from the latest earlier one, and editing a past year does not change the years after it. Goals are for the team; `individual` adds per-person targets (an even share for counts, the team target for averages, unless set). To add something to measure: add it to `GoalMetric`, `GOAL_METRICS` and `measure`. The LTA goal has a fixed id (`goal-ltas`) and its number is also written to `settings.ltaGoal` for browsers still on an older version.
+
+## Performance
+
+Tracker and LTA rows are memoized components, and `store.rows()` caches the derived row of each proposal, so editing one record recalculates and redraws that row only. Column layouts, goals and names are not inputs to a derived row, so changing them recalculates nothing. Resizing a column changes a width without rendering the rows again.
+
 ## Front end
 
-- React 19 + TypeScript (strict) + Vite. There is no UI or chart library: charts are hand-built SVG components (`src/ui/charts.tsx`) using the employee, category, tier and outcome palettes, which were checked for colour-vision-deficiency separation.
+- React 19 + TypeScript (strict) + Vite. There is no UI or chart library: charts are hand-built SVG components (`src/ui/charts.tsx`) using the employee, category, tier and outcome palettes, which were checked for color-vision-deficiency separation.
 - Hash routing (`#/board`, `#/tracker/repairs`, `#/analytics?view=individual`) makes refreshes and deep links work on GitHub Pages without a 404 fallback.
 - Design tokens live in `src/styles/tokens.css`, and all motion durations come from tokens. `prefers-reduced-motion` disables animation.
+- Tooltips are one layer (`src/ui/Tooltip.tsx`) drawn above everything else: add `data-tip` to an element to give it one.
 - Fonts (Inter, Barlow Semi Condensed, IBM Plex Mono) are bundled from npm, so the app makes no third-party requests at runtime.
 
 ## About page and update notes
@@ -96,8 +110,8 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 
 ## Long-term agreements
 
-`Agreement` records live in their own collection (`agreements`), synced and stored like proposals. An LTA's owner and collaborators are `LtaPerson` values: teammates keep their employee id so renames follow, and everyone else is a name with a `role` (Supply Chain Project Manager when missing, buyer or other; see `roleOf`). A person has one role: saving an LTA with a new role for someone updates their other LTAs. `countsTowardGoal: false` keeps an LTA out of the goal count, pace and running total while it is still listed and watched for expiration; a missing value counts. Status (active, expiring soon, expired) is derived from the dates in `src/domain/lta.ts` and never stored. The yearly goal and expiring-soon window are settings (`ltaGoal`, `ltaExpiringDays`).
+`Agreement` records live in their own collection (`agreements`), synced and stored like proposals. An LTA's owner and collaborators are `LtaPerson` values: teammates keep their employee id so renames follow, and everyone else is a name with a `role` (Supply Chain Project Manager when missing, buyer or other; see `roleOf`). A person has one role: saving an LTA with a new role for someone updates their other LTAs. `countsTowardGoal: false` keeps an LTA out of the goal count, pace and running total while it is still listed and watched for expiration; a missing value counts. Status (active, expiring soon, expired) is derived from the dates in `src/domain/lta.ts` and never stored. The yearly goal is in `settings.goals`; the expiring-soon window is `settings.ltaExpiringDays`.
 
 Workspaces saved before LTAs existed get the sample LTAs once (`meta.ltaSamples` records that). Sample ids are fixed, so two browsers adding them at the same moment write the same records instead of duplicates. Only the location of a signed agreement is stored; files are never uploaded.
 
-LTA goals cover a calendar year, whatever period Analytics shows, and credit the owner only, so per-person counts add up to the goal count. Individual goals (`settings.ltaPersonGoals`, by employee id) fall back to an even share of the yearly goal, rounded up. Which goal Analytics shows is session state (`ltaGoalView` in `src/state/ui.ts`), kept apart from the other Analytics filters so switching redraws only the LTA parts.
+LTA goals cover a calendar year, whatever period Analytics shows, and credit the owner only, so per-person counts add up to the goal count. LTAs are a team goal. If individual goals are turned on in Configuration, each person's target falls back to an even share of the yearly goal, rounded up, and Analytics gets a switch between the two. Which one it shows is session state (`ltaGoalView` in `src/state/ui.ts`), kept apart from the other Analytics filters so switching redraws only the LTA parts.

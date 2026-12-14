@@ -4,7 +4,7 @@ import { MemoryRepository } from '../src/data/repository';
 import { generateSeed } from '../src/data/seed';
 import { seedAgreements } from '../src/data/seedAgreements';
 import { DEFAULT_EMPLOYEES } from '../src/domain/defaults';
-import { cumulativeByMonth, evenShare, goalByOwner, goalProgress, goalScale, personGoal, signedByNow, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
+import { cumulativeByMonth, goalByOwner, goalProgress, goalScale, signedByNow, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
 import type { Agreement, AppData, LtaPerson } from '../src/domain/types';
 import { store } from '../src/state/store';
 
@@ -54,14 +54,6 @@ describe('LTA rules', () => {
     expect(goalScale(15, 23).max).toBe(25);
     expect(goalScale(20, 0).max).toBe(30);
     expect(goalScale(1, 0).max).toBeGreaterThan(1);
-  });
-
-  it('individual goals default to an even share and can be set per person', () => {
-    const active = DEFAULT_EMPLOYEES.filter((e) => e.active).length;
-    expect(evenShare(15, DEFAULT_EMPLOYEES)).toBe(Math.ceil(15 / active));
-    expect(evenShare(1, [])).toBe(1);
-    expect(personGoal({ ltaGoal: 15 }, DEFAULT_EMPLOYEES, 'emp-emily')).toBe(evenShare(15, DEFAULT_EMPLOYEES));
-    expect(personGoal({ ltaGoal: 15, ltaPersonGoals: { 'emp-emily': 7 } }, DEFAULT_EMPLOYEES, 'emp-emily')).toBe(7);
   });
 
   it('credits goal LTAs to the owner only, adding up to the goal count', () => {

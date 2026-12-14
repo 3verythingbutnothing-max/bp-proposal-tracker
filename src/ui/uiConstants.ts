@@ -1,6 +1,6 @@
 export { CORRECTION_REASONS, EXCEPTION_REASONS, EMPLOYEE_SWATCHES } from '../domain/defaults';
 
-/** Default colour for tags created on the fly from the tag picker. */
+/** Default color for tags created on the fly from the tag picker. */
 export const TAG_SWATCH = '#5D6B7A';
 
 /** Curated palette for tags (muted, readable as a small dot beside dark text). */

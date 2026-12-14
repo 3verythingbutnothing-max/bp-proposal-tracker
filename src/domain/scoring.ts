@@ -16,9 +16,9 @@ import { CRITERION_IDS } from './types';
 /**
  * Complexity scoring engine (single implementation used by every UI surface and test).
  *
- * Provisional normalised methodology (no established workbook formula was available to audit):
- *   normalised   = (score − 1) / 4
- *   contribution = normalised × weight          (weights are points totalling 100)
+ * Provisional normalized methodology (no established workbook formula was available to audit):
+ *   normalized   = (score − 1) / 4
+ *   contribution = normalized × weight          (weights are points totaling 100)
  *   base         = Σ contributions
  *   final        = min(base + Range BOM adjustment, maxScore)   (cap configurable)
  *   tier         = tier containing round(final)  (rounding configurable; unrounded value retained)
@@ -76,7 +76,7 @@ export interface CriterionBreakdown {
   criterion: Criterion;
   score: Score | null;
   derivedFromCount: boolean;
-  normalised: number | null;
+  normalized: number | null;
   contribution: number | null;
 }
 
@@ -105,13 +105,13 @@ export function computeComplexity(
     const derived =
       (c.id === 'lineItems' && inputs.lineItemCount != null) ||
       (c.id === 'commodity' && inputs.commodityGroupCount != null);
-    const normalised = score == null ? null : (score - 1) / 4;
+    const normalized = score == null ? null : (score - 1) / 4;
     return {
       criterion: c,
       score,
       derivedFromCount: derived,
-      normalised,
-      contribution: normalised == null ? null : normalised * c.weight,
+      normalized,
+      contribution: normalized == null ? null : normalized * c.weight,
     };
   });
   const missing = breakdown.filter((b) => b.score == null).map((b) => b.criterion.id);

@@ -10,8 +10,8 @@ export type ISODate = string;
 /** Timestamp, ISO-8601 with time (`toISOString()`). */
 export type ISODateTime = string;
 
-export type CategoryId = 'spares' | 'repairs' | 'production' | 'nuclear';
-export const CATEGORY_IDS: CategoryId[] = ['spares', 'repairs', 'production', 'nuclear'];
+/** Id of a proposal type (Category). Any string: types can be added in Configuration. */
+export type CategoryId = string;
 
 export type CriterionId = 'lineItems' | 'commodity' | 'supplier' | 'obsolescence' | 'otherEng';
 export const CRITERION_IDS: CriterionId[] = ['lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng'];
@@ -43,6 +43,20 @@ export interface Category {
   leadTimeBaseline: 'kickoff' | 'planningStart';
   /** Criteria that count toward the weighted score for this category. */
   criteria: CriterionId[];
+  /** No longer offered for new proposals. Existing records stay on the board and in analytics. */
+  archived?: boolean;
+  /** Column names, order and visibility on this type's tracker tab. Missing means the standard layout. */
+  columns?: ColumnLayout;
+}
+
+/** Edits to a tracker's columns (see domain/columns). Keys not listed keep their standard place. */
+export interface ColumnLayout {
+  order: string[];
+  hidden: string[];
+  /** Optional columns that were turned on. */
+  shown: string[];
+  /** Renamed headings, by column key. */
+  labels: Record<string, string>;
 }
 
 export interface Tag {
@@ -235,23 +249,50 @@ export interface Agreement {
   /** Link or folder path to where the agreement is saved. */
   fileRef: string;
   notes: string;
+  /** Values for team-defined custom columns, keyed by CustomColumn.id. */
+  custom?: Record<string, CustomValue>;
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
   createdBy: string;
   source: 'seed' | 'user';
 }
 
+/** What a goal measures. `manual` is typed in by the team instead of calculated. */
+export type GoalMetric = 'ltas' | 'completed' | 'refreshes' | 'onTime' | 'firstPass' | 'leadTime' | 'manual';
+
+/** A yearly goal (see domain/goals). */
+export interface Goal {
+  id: string;
+  name: string;
+  metric: GoalMetric;
+  /** Target before any year in `yearTargets`. Percent metrics use 0 to 100. */
+  target: number;
+  /** Targets by year. A year not listed carries on from the latest earlier one, then `target`. */
+  yearTargets: Record<string, number>;
+  /** The only year the goal applies to; null means every year. */
+  year: number | null;
+  /** Proposal types it covers; empty means all of them. Not used for LTAs or manual goals. */
+  categoryIds: CategoryId[];
+  /** Also tracked for each person. When false it is a team goal only. */
+  individual: boolean;
+  /** A person's own target, by employee id. Anyone not listed gets the default share. */
+  personTargets: Record<string, number>;
+  /** Manual goals: what is counted, and the value so far by year. */
+  unit?: string;
+  values?: Record<string, number>;
+}
+
 export type CustomColumnType = 'text' | 'number' | 'date' | 'select' | 'checkbox';
 export type CustomValue = string | number | boolean | null;
 
-/** A team-defined column on the Proposal Tracker. */
+/** A team-defined column on the Proposal Tracker or the LTAs page. */
 export interface CustomColumn {
   id: string;
   name: string;
   type: CustomColumnType;
   /** Choices for a "select" column. */
   options: string[];
-  /** Categories the column appears on; empty means every category. */
+  /** Trackers the column appears on (category ids or LTA_TRACKER); empty means every proposal type. */
   categories: CategoryId[];
   createdAt: ISODateTime;
 }
@@ -345,10 +386,14 @@ export interface Settings {
   customColumns: CustomColumn[];
   /** Release notes shown on the About page, editable in the app. */
   updateNotes: UpdateNote[];
-  /** Long-term agreements the team aims to sign each calendar year. */
+  /** Yearly goals, in display order. The LTA goal is always included. */
+  goals: Goal[];
+  /** Before `goals` existed: the yearly LTA goal. Kept in step so older open tabs show the same number. */
   ltaGoal: number;
-  /** Yearly goal per teammate, by employee id. Anyone not listed gets an even share of `ltaGoal`. */
+  /** Before `goals` existed: LTA goals per person. Only read when upgrading. */
   ltaPersonGoals?: Record<string, number>;
+  /** Column names, order and visibility on the LTAs page. */
+  ltaColumns?: ColumnLayout;
   /** An LTA ending within this many days shows as expiring soon. */
   ltaExpiringDays: number;
 }

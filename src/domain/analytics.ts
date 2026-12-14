@@ -4,7 +4,6 @@ import type {
   Category,
   CategoryId,
   ComplexityConfig,
-  Employee,
   ISODate,
   Proposal,
   RefreshMode,
@@ -13,7 +12,7 @@ import type {
 } from './types';
 
 /**
- * Centralised analytics layer. Every KPI, chart, table and drill-down calls these functions;
+ * Centralized analytics layer. Every KPI, chart, table and drill-down calls these functions;
  * no UI component re-implements a calculation.
  *
  * Reporting-date rules
@@ -25,8 +24,7 @@ import type {
 export interface AnalyticsContext {
   config: ComplexityConfig;
   categories: Category[];
-  employees: Employee[];
-  settings: Settings;
+  settings: Pick<Settings, 'leadTimeUnit' | 'holidays' | 'exceptionsAdjustOnTime'>;
   today: ISODate;
 }
 
@@ -89,8 +87,12 @@ export function expandRounds(p: Proposal): { key: string; p: Proposal; round: nu
 
 export function buildRows(proposals: Proposal[], ctx: AnalyticsContext): Row[] {
   const catMap = new Map(ctx.categories.map((c) => [c.id, c]));
-  return proposals.flatMap(expandRounds).map(({ key, p, round, historical }) => {
-    const cat = catMap.get(p.category);
+  return proposals.flatMap((p) => buildProposalRows(p, ctx, catMap.get(p.category)));
+}
+
+/** Rows for one proposal (one per round). The store caches these, so an edit only rebuilds its own rows. */
+export function buildProposalRows(proposal: Proposal, ctx: AnalyticsContext, cat: Category | undefined): Row[] {
+  return expandRounds(proposal).map(({ key, p, round, historical }) => {
     const complexity = proposalComplexity(p, ctx.config, cat);
     const completed = p.status === 'completed' && isValidISO(p.completedDate);
 

@@ -638,6 +638,68 @@ export function Field({ label, children, hint, required, span, group }: { label:
   );
 }
 
+/**
+ * Text input that saves when you leave it or press Enter; Escape puts the old text back. It also
+ * saves if it disappears while being edited (clicking outside a popover closes it before the blur).
+ */
+export function CommitInput({ value, onCommit, onEnter, className, label, maxLength, placeholder, allowEmpty }: { value: string; /** Return false to refuse the change. */ onCommit: (v: string) => boolean | void; onEnter?: () => void; className?: string; label: string; maxLength?: number; placeholder?: string; allowEmpty?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const draft = useRef<string | null>(null);
+  const commit = () => {
+    const v = draft.current?.trim();
+    draft.current = null;
+    if (v == null || v === value) return;
+    if (!v && !allowEmpty) setText(value);
+    // Refused, or cleared back to a default: show the saved text again.
+    else if (onCommit(v) === false || !v) setText(value);
+  };
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => () => latest.current(), []);
+  return (
+    <input
+      className={cx('input', className)}
+      value={text}
+      aria-label={label}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      onChange={(e) => {
+        draft.current = e.target.value;
+        setText(e.target.value);
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          e.currentTarget.blur();
+          onEnter?.();
+        }
+        if (e.key === 'Escape') {
+          draft.current = null;
+          setText(value);
+        }
+      }}
+    />
+  );
+}
+
+/** Number input that saves when you leave it. `parse` returns null to refuse a value; empty is allowed with `onClear`. */
+export function NumberCommit({ value, onCommit, onClear, parse, label, placeholder, step, className }: { value: number | null; onCommit: (n: number) => void; onClear?: () => void; parse: (text: string) => number | null; label: string; placeholder?: string; step?: number; className?: string }) {
+  const saved = value == null ? '' : String(value);
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  const commit = () => {
+    if (text.trim() === saved) return;
+    if (text.trim() === '' && onClear) return onClear();
+    const n = parse(text);
+    if (n == null || n === value) setText(saved);
+    else onCommit(n);
+  };
+  return <input type="number" className={cx('input', className)} min={0} step={step} value={text} placeholder={placeholder} aria-label={label} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />;
+}
+
 export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty">
@@ -651,7 +713,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
 export function ColorPicker({ value, onChange, swatches }: { value: string; onChange: (c: string) => void; swatches: string[] }) {
   return (
     <div className="color-picker">
-      <div className="swatches" role="radiogroup" aria-label="Colour">
+      <div className="swatches" role="radiogroup" aria-label="Color">
         {swatches.map((c) => (
           <button
             key={c}
@@ -666,7 +728,7 @@ export function ColorPicker({ value, onChange, swatches }: { value: string; onCh
         ))}
       </div>
       <label className="custom-color">
-        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Custom colour" />
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Custom color" />
         <span className="mono">{value.toUpperCase()}</span>
       </label>
     </div>

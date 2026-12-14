@@ -202,7 +202,7 @@ function NewProposalModal({ open, preset, onClose, header, footSlot }: { open: b
   const proposals = useData((d) => d.proposals);
   const holidays = useData((d) => d.settings.holidays);
   const [bpNumber, setBnp] = useState('');
-  const [category, setCategory] = useState<CategoryId>('spares');
+  const [category, setCategory] = useState<CategoryId>('');
   const [assigneeId, setAssigneeId] = useState('');
   const [kickoff, setKickoff] = useState(todayISO());
   const [planning, setPlanning] = useState<string>('');
@@ -219,7 +219,7 @@ function NewProposalModal({ open, preset, onClose, header, footSlot }: { open: b
   useEffect(() => {
     if (!open) return;
     setBnp('');
-    setCategory(preset.category ?? 'spares');
+    setCategory(preset.category ?? L.activeCategories[0]?.id ?? '');
     setAssigneeId(preset.assigneeId ?? L.activeEmployees[0]?.id ?? '');
     setKickoff(todayISO());
     setPlanning('');
@@ -318,7 +318,7 @@ function NewProposalModal({ open, preset, onClose, header, footSlot }: { open: b
         )}
         <Field label="Proposal category" required>
           <div className="cat-choice" role="radiogroup" aria-label="Proposal category">
-            {L.categories.map((c) => (
+            {L.categories.filter((c) => !c.archived || c.id === preset.category).map((c) => (
               <button
                 key={c.id}
                 type="button"

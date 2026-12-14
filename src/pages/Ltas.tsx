@@ -1,24 +1,28 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LTA_TRACKER, type TrackerColumn } from '../domain/columns';
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDate } from '../domain/dates';
+import { goalTarget } from '../domain/goals';
 import { countsTowardGoal, goalProgress, involves, ltaStatus, personKey, personName, roleOf, type LtaStatus } from '../domain/lta';
 import type { Agreement } from '../domain/types';
-import { useLookups } from '../state/hooks';
+import { useLookups, useLtaGoal, type Lookups } from '../state/hooks';
 import { store, useData, useToday } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { IconDownload, IconPlus, IconSearch, IconX } from '../ui/icons';
-import { FileRef, GoalBar, LtaEditor, LtaStatusPill, OffGoalChip, PeopleStack, PersonName, endsIn } from '../ui/LtaParts';
+import { FileRef, GoalBar, LtaEditor, LtaStatusPill, PeopleStack, PersonName, endsIn } from '../ui/LtaParts';
 import { Button, EmptyState, MultiSelect, Segmented, Select, cx } from '../ui/primitives';
+import { ColumnsButton, TrackerHead, useColumnWidths, useTrackerColumns, type HeadSort } from '../ui/trackerColumns';
+import { LtaCell, ltaColumnAlign, ltaColumnSort, ltaColumnWidth, ltaCsvValue, PartList } from './ltas/columns';
+import { compareSort } from './tracker/columnView';
 
 type StatusFilter = 'all' | LtaStatus;
 type GoalFilter = 'all' | 'yes' | 'no';
-type SortKey = 'supplier' | 'owner' | 'signed' | 'expires';
 
 export function Ltas() {
   const L = useLookups();
   const today = useToday();
   const agreements = useData((d) => d.agreements);
-  const goal = useData((d) => d.settings.ltaGoal);
+  const ltaGoal = useLtaGoal();
   const windowDays = useData((d) => d.settings.ltaExpiringDays);
   const route = useUI((s) => s.route);
   const initialStatus = (route.query.get('status') as StatusFilter | null) ?? 'all';
@@ -27,8 +31,12 @@ export function Ltas() {
   const [who, setWho] = useState<string[]>(route.query.get('person') ? [route.query.get('person')!] : []);
   const [year, setYear] = useState<string>(route.query.get('year') ?? 'all');
   const [inGoal, setInGoal] = useState<GoalFilter>((['yes', 'no'] as const).find((v) => v === route.query.get('goal')) ?? 'all');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'signed', dir: -1 });
+  const [sort, setSort] = useState<HeadSort | null>({ key: 'signed', dir: -1 });
   const [editor, setEditor] = useState<{ agreement: Agreement | null } | null>(null);
+  const openLta = useCallback((agreement: Agreement) => setEditor({ agreement }), []);
+  const { columns, visible } = useTrackerColumns(LTA_TRACKER);
+  const widths = useColumnWidths(LTA_TRACKER, ltaColumnWidth);
+  const table = useRef<HTMLTableElement>(null);
 
   // Links from Analytics (#/ltas?status=expiring) update the filter while already on the page.
   useEffect(() => {
@@ -38,8 +46,12 @@ export function Ltas() {
 
   const thisYear = Number(today.slice(0, 4));
   const bandYear = year === 'all' ? thisYear : Number(year);
+  const goal = goalTarget(ltaGoal, bandYear);
   const progress = goalProgress(agreements, bandYear, goal, today);
   const statusOf = (a: Agreement) => ltaStatus(a, today, windowDays);
+  const context = { L, statusOf };
+  const sortCol = visible.find((c) => c.key === sort?.key);
+  const sortValue = sortCol && ltaColumnSort(sortCol, context);
   const counts = useMemo(() => {
     const c = { active: 0, expiring: 0, expired: 0 };
     for (const a of agreements) c[ltaStatus(a, today, windowDays)]++;
@@ -68,11 +80,7 @@ export function Ltas() {
         a.notes.toLowerCase().includes(q) ||
         a.fileRef.toLowerCase().includes(q),
     )
-    .sort((a, b) => {
-      const v = (x: Agreement) =>
-        sort.key === 'supplier' ? x.supplier.toLowerCase() : sort.key === 'owner' ? personName(x.owner, L.empById).toLowerCase() : sort.key === 'signed' ? x.signedDate : x.expiresDate ?? (sort.dir === 1 ? '9999' : '0000');
-      return v(a) < v(b) ? -sort.dir : v(a) > v(b) ? sort.dir : b.signedDate.localeCompare(a.signedDate);
-    });
+    .sort((a, b) => (sort && sortValue ? compareSort(sortValue(a), sortValue(b), sort.dir) : 0) || b.signedDate.localeCompare(a.signedDate));
   const samples = agreements.filter((a) => a.source === 'seed').length;
   const filtered = status !== 'all' || year !== 'all' || inGoal !== 'all' || who.length > 0 || !!q;
   const clear = () => {
@@ -84,38 +92,16 @@ export function Ltas() {
   };
 
   const exportCSV = () => {
-    const rows = list.map((a) => [
-      a.supplier,
-      a.partNumbers.join('; '),
-      personName(a.owner, L.empById),
-      roleOf(a.owner)?.label ?? 'Team',
-      a.collaborators.map((p) => personName(p, L.empById)).join('; '),
-      countsTowardGoal(a) ? 'Yes' : 'No',
-      a.signedDate,
-      a.expiresDate ?? '',
-      { active: 'Active', expiring: 'Expiring soon', expired: 'Expired' }[statusOf(a)],
-      a.fileRef,
-      a.notes,
-    ]);
-    downloadText(`bp-tracker-ltas-${today}.csv`, toCSV([['Supplier', 'Part numbers', 'Owner', 'Owner role', 'Collaborators', 'Counts toward goal', 'Date made', 'Expiration date', 'Status', 'Where saved', 'Notes'], ...rows]));
+    // Everything on screen in the same order, plus the optional details that are off by default.
+    const out = columns.filter((c) => c.visible || c.optional);
+    const rows = list.map((a) => out.map((c) => ltaCsvValue(c, a, context)));
+    downloadText(`bp-tracker-ltas-${today}.csv`, toCSV([out.map((c) => c.label), ...rows]));
     toast(`Exported ${rows.length} LTA${rows.length === 1 ? '' : 's'}`);
   };
 
   const removeSamples = () => {
     const gone = store.removeSampleAgreements();
     if (gone.length) toast(`Removed ${gone.length} sample LTAs`, { action: { label: 'Undo', run: () => store.restoreAgreements(gone) } });
-  };
-
-  const th = (key: SortKey, label: string) => {
-    const on = sort.key === key;
-    return (
-      <th aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
-        <button type="button" className="th-btn" onClick={() => setSort(on ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === 'signed' ? -1 : 1 })}>
-          <span>{label}</span>
-          <span className={cx('sort-ind', on && 'is-on')}>{on && sort.dir === -1 ? '↓' : '↑'}</span>
-        </button>
-      </th>
-    );
   };
 
   const paceText =
@@ -150,7 +136,7 @@ export function Ltas() {
         <div className="lta-goal">
           <div className="lta-goal-head">
             <span className="kpi-label">{bandYear} goal</span>
-            <a className="link-btn" href="#/config?section=ltas">
+            <a className="link-btn" href="#/config?section=goals">
               Change goal
             </a>
           </div>
@@ -226,6 +212,10 @@ export function Ltas() {
             Clear filters
           </button>
         )}
+        <span className="filter-spacer" />
+        <span className="lta-columns-btn">
+          <ColumnsButton tracker={LTA_TRACKER} name="LTA" onResetWidths={widths.reset} />
+        </span>
       </div>
 
       {!agreements.length ? (
@@ -237,77 +227,30 @@ export function Ltas() {
       ) : (
         <>
           <div className="sheet lta-sheet">
-            <table className="sheet-table lta-table">
+            <table ref={table} className="sheet-table lta-table" style={{ width: visible.reduce((n, c) => n + widths.widthOf(c), 0) }}>
               <colgroup>
-                <col style={{ width: 270 }} />
-                <col style={{ width: 190 }} />
-                <col style={{ width: 150 }} />
-                <col style={{ width: 120 }} />
-                <col style={{ width: 120 }} />
-                <col style={{ width: 210 }} />
-                <col style={{ width: 190 }} />
-                <col />
+                {/* The last column takes any spare room. */}
+                {visible.map((c, i) => (
+                  <col key={c.key} data-col={c.key} style={i < visible.length - 1 ? { width: widths.widthOf(c) } : undefined} />
+                ))}
               </colgroup>
-              <thead>
-                <tr>
-                  {th('supplier', 'Supplier')}
-                  <th>
-                    <span className="th-static">Part numbers</span>
-                  </th>
-                  {th('owner', 'Owner')}
-                  <th>
-                    <span className="th-static">Collaborators</span>
-                  </th>
-                  {th('signed', 'Date made')}
-                  {th('expires', 'Expires')}
-                  <th>
-                    <span className="th-static">Where saved</span>
-                  </th>
-                  <th>
-                    <span className="th-static">Notes</span>
-                  </th>
-                </tr>
-              </thead>
+              <TrackerHead
+                tracker={LTA_TRACKER}
+                columns={visible}
+                table={table}
+                sort={sort}
+                onSort={setSort}
+                canSort={(key) => {
+                  const c = visible.find((x) => x.key === key);
+                  return !!c && !!ltaColumnSort(c, context);
+                }}
+                align={(key) => ltaColumnAlign(visible.find((c) => c.key === key)!)}
+                widthOf={widths.widthOf}
+                onWidth={widths.setWidth}
+              />
               <tbody>
                 {list.map((a) => (
-                  <tr
-                    key={a.id}
-                    className={cx('lta-row', `is-${statusOf(a)}`)}
-                    tabIndex={0}
-                    onClick={() => setEditor({ agreement: a })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.target === e.currentTarget) setEditor({ agreement: a });
-                    }}
-                    aria-label={`${a.supplier} LTA, open to edit`}
-                  >
-                    <td title={a.supplier}>
-                      <span className="lta-supplier">
-                        <b>{a.supplier}</b>
-                        {!countsTowardGoal(a) && <OffGoalChip />}
-                        {a.source === 'seed' && <span className="sample-chip">Sample</span>}
-                      </span>
-                    </td>
-                    <td>
-                      <PartList parts={a.partNumbers} />
-                    </td>
-                    <td title={personName(a.owner, L.empById)}>
-                      <PersonName person={a.owner} />
-                    </td>
-                    <td>
-                      <PeopleStack people={a.collaborators} />
-                    </td>
-                    <td>{fmtDate(a.signedDate, true)}</td>
-                    <td className="lta-expires">
-                      {a.expiresDate ? <span>{fmtDate(a.expiresDate, true)}</span> : <span className="muted">No end date</span>}
-                      {statusOf(a) !== 'active' && <LtaStatusPill a={a} size="sm" />}
-                    </td>
-                    <td>
-                      <FileRef value={a.fileRef} />
-                    </td>
-                    <td className="muted" title={a.notes}>
-                      {a.notes || '—'}
-                    </td>
-                  </tr>
+                  <LtaRow key={a.id} a={a} columns={visible} L={L} status={statusOf(a)} onOpen={openLta} />
                 ))}
               </tbody>
             </table>
@@ -383,16 +326,21 @@ export function Ltas() {
   );
 }
 
-function PartList({ parts }: { parts: string[] }) {
-  const shown = parts.slice(0, 1);
+/** Re-renders only when its own LTA, the columns or its status change. */
+const LtaRow = memo(function LtaRow({ a, columns, L, status, onOpen }: { a: Agreement; columns: TrackerColumn[]; L: Lookups; status: LtaStatus; onOpen: (a: Agreement) => void }) {
   return (
-    <span className="part-list" title={parts.join('\n')}>
-      {shown.map((p) => (
-        <span key={p} className="part-chip mono">
-          {p}
-        </span>
+    <tr
+      className={cx('lta-row', `is-${status}`)}
+      tabIndex={0}
+      onClick={() => onOpen(a)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(a);
+      }}
+      aria-label={`${a.supplier} LTA, open to edit`}
+    >
+      {columns.map((c) => (
+        <LtaCell key={c.key} column={c} a={a} L={L} status={status} />
       ))}
-      {parts.length > shown.length && <span className="part-more">+{parts.length - shown.length}</span>}
-    </span>
+    </tr>
   );
-}
+});

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { resolveColumns, trackerSpecs } from '../domain/columns';
 import { downloadText, parseCSV, toCSV } from '../domain/csv';
 import { EMPLOYEE_SWATCHES } from '../domain/defaults';
 import {
@@ -8,9 +9,11 @@ import {
   dataRows,
   detectHeaderRow,
   distinctValues,
+  guessCategory,
   IMPORT_FIELDS,
   inferColumnType,
   SCORE_FIELDS,
+  templateHeaders,
   unknownNames,
   type ImportCandidate,
   type ImportField,
@@ -24,15 +27,12 @@ import { typeLabel } from './CustomColumns';
 import { IconDownload, IconUpload } from './icons';
 import { Button, Checkbox, Modal, Select, cx, type Option } from './primitives';
 
-const TEMPLATE_HEADERS: Record<CategoryId, string[]> = {
-  spares: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'First-Pass Accuracy', 'Notes'],
-  repairs: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Planning Start Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'First-Pass Accuracy', 'Notes'],
-  production: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'First-Pass Accuracy', 'Notes'],
-  nuclear: ['B&P Number', 'Assigned To', 'Kickoff Date', 'Due Date', 'Date Completed', 'Part Number', 'Line Item Score', 'Commodity Group Score', 'New Supplier Score', 'Obsolescence Score', 'Other Engineering Support Score', 'Range BOMs', 'First-Pass Accuracy', 'Notes'],
-};
-
+/** Blank CSV with a proposal type's columns, as they are named on its tracker. */
 export function downloadTemplate(cat: CategoryId, name: string) {
-  downloadText(`bp-tracker-template-${name.toLowerCase().replace(/\s+/g, '-')}.csv`, toCSV([TEMPLATE_HEADERS[cat]]));
+  const { categories, settings } = store.data;
+  const columns = resolveColumns(trackerSpecs(cat, categories.find((c) => c.id === cat), settings.customColumns), store.columnLayout(cat));
+  // Hidden columns stay in, except the optional extras nobody turned on.
+  downloadText(`bp-tracker-template-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, toCSV([templateHeaders(columns.filter((c) => c.visible || !c.optional))]));
 }
 
 type Sheet = { name: string; rows: string[][] };
@@ -62,7 +62,7 @@ const MISSING_NOTES: { fields: ImportField[]; label: string; effect: string }[] 
   { fields: ['part'], label: 'Part number', effect: 'Left blank.' },
 ];
 
-export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { open: boolean; onClose: () => void; defaultCategory?: CategoryId }) {
+export function ImportWizard({ open, onClose, defaultCategory }: { open: boolean; onClose: () => void; defaultCategory?: CategoryId }) {
   const L = useLookups();
   const existing = useData((d) => d.proposals);
   const customCols = useData((d) => d.settings.customColumns);
@@ -70,7 +70,9 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
   const actor = store.actor();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [fileName, setFileName] = useState('');
-  const [category, setCategory] = useState<CategoryId>(defaultCategory);
+  const [chosen, setCategory] = useState<CategoryId | null>(null);
+  // Follows the open tracker tab until a type is picked or recognized from the file.
+  const category = chosen ?? defaultCategory ?? L.activeCategories[0]?.id ?? '';
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [sheetName, setSheetName] = useState('');
   const [raw, setRaw] = useState<string[][]>([]);
@@ -91,6 +93,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
 
   const reset = () => {
     setStep(1);
+    setCategory(null);
     setFileName('');
     setSheets([]);
     setSheetName('');
@@ -109,7 +112,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
     onClose();
   };
 
-  const loadRows = (rows: string[][], name: string) => {
+  const loadRows = (rows: string[][], name: string, cat = category) => {
     const h = detectHeaderRow(rows);
     const data = dataRows(rows, h);
     if (!data.length) {
@@ -119,22 +122,22 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
     setError('');
     setRaw(rows);
     setHeaderIndex(h);
-    setMapping(autoMap(rows[h] ?? [], customCols));
+    setMapping(autoMap(rows[h] ?? [], customCols, store.columnLayout(cat).labels));
     setStep(2);
   };
 
   const pickSheet = (s: Sheet) => {
     setSheetName(s.name);
-    const guess = L.categories.find((c) => s.name.toLowerCase().includes(c.name.toLowerCase().split(' ')[0]));
+    const guess = guessCategory(s.name, L.activeCategories);
     if (guess) setCategory(guess.id);
-    loadRows(s.rows, s.name);
+    loadRows(s.rows, s.name, guess?.id);
   };
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     setError('');
     setFileName(f.name);
-    const guess = L.categories.find((c) => f.name.toLowerCase().includes(c.name.toLowerCase().split(' ')[0].toLowerCase()));
+    const guess = guessCategory(f.name, L.activeCategories);
     if (guess) setCategory(guess.id);
     if (/\.xls$/i.test(f.name)) {
       setError('Old .xls files can’t be read. In Excel, use File → Save As → Excel Workbook (.xlsx) or CSV UTF-8, then import that.');
@@ -159,12 +162,12 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
       setError('The file needs a header row and at least one record.');
       return;
     }
-    loadRows(rows, '');
+    loadRows(rows, '', guess?.id);
   };
 
   const changeHeaderRow = (i: number) => {
     setHeaderIndex(i);
-    setMapping(autoMap(raw[i] ?? [], customCols));
+    setMapping(autoMap(raw[i] ?? [], customCols, store.columnLayout(category).labels));
   };
 
   /** Build (or rebuild) the review list with the current name resolutions. */
@@ -311,7 +314,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
           <div className="field">
             <span className="field-label">Which tracker tab is this for?</span>
             <div className="cat-choice">
-              {L.categories.map((c) => (
+              {L.activeCategories.map((c) => (
                 <button key={c.id} type="button" className={cx('cat-option', category === c.id && 'is-on')} style={{ ['--cat' as string]: c.color }} onClick={() => setCategory(c.id)} aria-pressed={category === c.id}>
                   <span className="cat-swatch" />
                   {c.name}
@@ -517,7 +520,7 @@ export function ImportWizard({ open, onClose, defaultCategory = 'spares' }: { op
               </tbody>
             </table>
           </div>
-          <p className="muted small">Invalid rows can’t be imported. Rows whose notes mention “refresh” are flagged but not classified until you tick Refresh.</p>
+          <p className="muted small">Invalid rows can’t be imported. Rows whose notes mention “refresh” are flagged but not classified until you check Refresh.</p>
         </div>
       )}
     </Modal>

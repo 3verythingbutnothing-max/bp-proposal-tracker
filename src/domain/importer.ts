@@ -61,15 +61,24 @@ const DERIVED = ['weighted', 'weighted complexity', 'complexity', 'complexity sc
 
 /**
  * Match file headers to fields. Column titles don't have to match exactly: exact aliases win,
- * then a header that contains an alias (longest first), then custom columns by name.
+ * then a header that contains an alias (longest first), then custom columns by name. `renamed` holds
+ * headings changed on the tracker, by column key, so an exported file imports again.
  */
-export function autoMap(headers: string[], custom: CustomColumn[] = []): MapTarget[] {
+export function autoMap(headers: string[], custom: CustomColumn[] = [], renamed: Record<string, string> = {}): MapTarget[] {
   const used = new Set<string>();
   const out: MapTarget[] = headers.map(() => 'ignore');
   const ns = headers.map(norm);
+  const own = new Map(Object.entries(renamed).map(([key, label]) => [norm(label), key]));
   // Pass 1: exact matches.
   ns.forEach((n, i) => {
-    if (!n || DERIVED.includes(n)) return;
+    if (!n) return;
+    const field = own.has(n) ? IMPORT_FIELDS.find((f) => f.key === own.get(n) && !used.has(f.key)) : undefined;
+    if (field) {
+      used.add(field.key);
+      out[i] = field.key;
+      return;
+    }
+    if (DERIVED.includes(n)) return;
     const hit = IMPORT_FIELDS.find((f) => !used.has(f.key) && f.aliases.includes(n));
     const cc = !hit && custom.find((c) => !used.has(`custom:${c.id}`) && norm(c.name) === n);
     const t: MapTarget | null = hit ? hit.key : cc ? `custom:${cc.id}` : null;
@@ -92,6 +101,23 @@ export function autoMap(headers: string[], custom: CustomColumn[] = []): MapTarg
     }
   });
   return out;
+}
+
+/** The proposal type a file or sheet name points to: its full name, or a word only that type uses. */
+export function guessCategory(name: string, categories: Category[]): Category | undefined {
+  const n = ` ${norm(name.replace(/\.[a-z]+$/i, ''))} `;
+  const full = categories.filter((c) => n.includes(` ${norm(c.name)} `)).sort((a, b) => b.name.length - a.name.length)[0];
+  if (full) return full;
+  const hits = categories.filter((c) => norm(c.name).split(' ').some((w) => w.length > 3 && n.includes(` ${w} `)));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/** Column titles of the blank template for a proposal type, using its own column names. */
+export function templateHeaders(columns: { key: string; label: string; custom?: CustomColumn }[]): string[] {
+  const importable = columns.filter((c) => c.custom || IMPORT_FIELDS.some((f) => f.key === c.key));
+  const names = importable.filter((c) => c.key !== 'tags' && c.key !== 'refresh').map((c) => c.label);
+  if (!importable.some((c) => c.key === 'firstPass')) names.push('First-Pass Accuracy');
+  return names;
 }
 
 /** How many cells in a row look like known column titles. */
@@ -293,7 +319,11 @@ export function buildCandidates(opts: {
     .filter((x): x is { i: number; col: CustomColumn } => !!x.col);
   const findCat = (v: string) => {
     const n = norm(v);
-    return categories.find((c) => norm(c.name) === n || c.id === n || (n === 'nuclear' && c.id === 'nuclear'));
+    const exact = categories.find((c) => norm(c.name) === n || c.id === n);
+    if (exact) return exact;
+    // "Nuclear" for "Commercial Nuclear", as long as only one type could be meant.
+    const partial = categories.filter((c) => ` ${norm(c.name)} `.includes(` ${n} `));
+    return partial.length === 1 ? partial[0] : undefined;
   };
   const out: ImportCandidate[] = [];
   const seenInFile = new Map<string, number>();
@@ -354,7 +384,7 @@ export function buildCandidates(opts: {
     if (isDone && complexity.rangeBoms == null && (!fileHasRange || untracked.includes('complexity'))) untracked.push('rangeBoms');
     const fpRaw = get('firstPass');
     const fp = parseFirstPass(fpRaw);
-    if (fpRaw && !fp && !/^(n\/?a|-)$/i.test(fpRaw)) warnings.push(`First-pass “${fpRaw}” not recognised — marked N/A`);
+    if (fpRaw && !fp && !/^(n\/?a|-)$/i.test(fpRaw)) warnings.push(`First-pass “${fpRaw}” not recognized — marked N/A`);
     if (isDone && !fp) untracked.push('firstPass');
     if (missingScores > 0 && missingScores < 5) warnings.push(`${missingScores} complexity score${missingScores > 1 ? 's' : ''} missing — assessment incomplete`);
     const custom: Record<string, CustomValue> = {};

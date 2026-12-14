@@ -171,7 +171,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
           </>
         }
       >
-        <p className="prose">This removes the proposal, its notes and activity from this browser’s demonstration data. You can undo immediately afterwards.</p>
+        <p className="prose">This removes the proposal, its notes and activity from this browser’s demonstration data. You can undo immediately afterward.</p>
       </Modal>
     </div>
   );
@@ -220,7 +220,7 @@ function DetailsTab({ p, goNotes }: { p: Proposal; goNotes: () => void }) {
           <TextCommit value={p.partNumber} mono label="Part number" placeholder="Add part number" onCommit={(v) => up({ partNumber: v })} />
         </Field>
         <Field label="Proposal category">
-          <Select label="Proposal category" value={p.category} onChange={(v) => up({ category: v })} options={L.categories.map((c) => ({ value: c.id, label: c.name, color: c.color }))} />
+          <Select label="Proposal category" value={p.category} onChange={(v) => up({ category: v })} options={L.categories.filter((c) => !c.archived || c.id === p.category).map((c) => ({ value: c.id, label: c.name, color: c.color, hint: c.archived ? 'Archived' : undefined }))} />
         </Field>
         <Field label="Assigned to">
           <div className="select-with-avatar">
@@ -311,7 +311,7 @@ function CustomFields({ p }: { p: Proposal }) {
       <div className="form-grid">
         {cols.map((c) => (
           <Field key={c.id} label={c.name}>
-            <CustomFieldInput col={c} p={p} />
+            <CustomFieldInput col={c} value={p.custom?.[c.id]} onChange={(v) => store.setCustomValue(p.id, c.id, v)} />
           </Field>
         ))}
       </div>
@@ -430,7 +430,7 @@ function ComplexityTab({ p }: { p: Proposal }) {
         <div className="snapshot-box">
           {snap ? (
             <div>
-              <b>Finalised at completion</b> under scoring v{snap.configVersion}: {snap.final.toFixed(2).replace(/\.00$/, '')} → {snap.rounded} ({snap.tier}).
+              <b>Finalized at completion</b> under scoring v{snap.configVersion}: {snap.final.toFixed(2).replace(/\.00$/, '')} → {snap.rounded} ({snap.tier}).
               {snap.configVersion !== L.config.version && (
                 <span className="muted"> Current scoring v{L.config.version} would give {live.complete ? `${live.rounded} (${live.tier?.code})` : 'an incomplete assessment'}.</span>
               )}

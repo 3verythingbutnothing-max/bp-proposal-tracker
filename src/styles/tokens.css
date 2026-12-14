@@ -1,4 +1,4 @@
-/* B&P Proposal Tracker — design tokens (single source for colour, type, spacing, motion). */
+/* B&P Proposal Tracker — design tokens (single source for color, type, spacing, motion). */
 :root {
   /* Brand — DRS-inspired red used for identity and primary actions only. */
   --brand: #d3112b;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { columnsFor, customKey, LTA_TRACKER, placeColumn, resolveColumns, trackerSpecs } from '../domain/columns';
 import { fmtDate, isValidISO } from '../domain/dates';
-import type { CategoryId, CustomColumn, CustomColumnType, CustomValue, Proposal } from '../domain/types';
+import type { CustomColumn, CustomColumnType, CustomValue } from '../domain/types';
 import { useLookups } from '../state/hooks';
 import { store, useData } from '../state/store';
 import { toast } from '../state/ui';
@@ -17,19 +18,32 @@ export const COLUMN_TYPES: { value: CustomColumnType; label: string; hint: strin
 
 export const typeLabel = (t: CustomColumnType) => COLUMN_TYPES.find((x) => x.value === t)?.label ?? t;
 
-/** Custom columns that apply to a category, in their configured order. */
-export function columnsFor(cols: CustomColumn[], category: CategoryId) {
-  return cols.filter((c) => !c.categories.length || c.categories.includes(category));
+export { columnsFor };
+
+/** Value to sort a custom column by; null for blanks. */
+export function customSortValue(c: CustomColumn, v: CustomValue | undefined): string | number | null {
+  if (v == null || v === '') return null;
+  if (c.type === 'checkbox') return v ? 1 : 0;
+  if (c.type === 'number') return Number(v);
+  if (c.type === 'select') return c.options.indexOf(String(v)) + 1 || 9999;
+  return String(v).toLowerCase();
 }
 
-/** How many proposals hold a value for the column. */
+/** Plain value of a custom column for a CSV export: numbers and ISO dates stay as they are. */
+export function customCsvValue(c: CustomColumn, v: CustomValue | undefined): string | number {
+  if (c.type === 'number' && typeof v === 'number') return v;
+  return c.type === 'date' ? String(v ?? '') : formatCustom(c, v ?? null);
+}
+
+/** How many records (proposals and LTAs) hold a value for each column. */
 export function useColumnUsage() {
   const proposals = useData((d) => d.proposals);
+  const agreements = useData((d) => d.agreements);
   return useMemo(() => {
     const m = new Map<string, number>();
-    for (const p of proposals) for (const [k, v] of Object.entries(p.custom ?? {})) if (v != null && v !== '') m.set(k, (m.get(k) ?? 0) + 1);
+    for (const list of [proposals, agreements]) for (const x of list) for (const [k, v] of Object.entries(x.custom ?? {})) if (v != null && v !== '') m.set(k, (m.get(k) ?? 0) + 1);
     return m;
-  }, [proposals]);
+  }, [proposals, agreements]);
 }
 
 export function formatCustom(col: CustomColumn, v: CustomValue | undefined): string {
@@ -46,17 +60,26 @@ export function removeColumn(col: CustomColumn) {
   toast(`“${col.name}” column removed`, { action: { label: 'Undo', run: () => store.restoreCustomColumn(res.column, res.index) } });
 }
 
-/** Add or edit a custom Proposal Tracker column. */
-export function CustomColumnModal({ open, onClose, column, defaultCategory }: { open: boolean; onClose: () => void; column?: CustomColumn | null; defaultCategory?: CategoryId }) {
+/** Put a new column right after another one on a tracker. */
+function placeAfter(tracker: string, columnId: string, after: string) {
+  const d = store.data;
+  const layout = store.columnLayout(tracker);
+  const columns = resolveColumns(trackerSpecs(tracker, d.categories.find((c) => c.id === tracker), d.settings.customColumns), layout);
+  store.setColumnLayout(tracker, placeColumn(layout, columns, customKey(columnId), after, 'after'));
+}
+
+/** Add or edit a custom column. `tracker` is where it was opened from; `after` places a new one there. */
+export function CustomColumnModal({ open, onClose, column, tracker, after }: { open: boolean; onClose: () => void; column?: CustomColumn | null; tracker?: string; after?: string }) {
   const L = useLookups();
   const all = useData((d) => d.settings.customColumns);
+  const types = L.categories.map((c) => c.id);
   const usage = useColumnUsage();
   const editing = !!column;
   const [name, setName] = useState('');
   const [type, setType] = useState<CustomColumnType>('text');
   const [options, setOptions] = useState<string[]>([]);
   const [newOpt, setNewOpt] = useState('');
-  const [cats, setCats] = useState<CategoryId[]>([]);
+  const [cats, setCats] = useState<string[]>([]);
   const [tried, setTried] = useState(false);
 
   useEffect(() => {
@@ -65,7 +88,7 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
     setType(column?.type ?? 'text');
     setOptions(column?.options ?? []);
     setNewOpt('');
-    setCats(column ? (column.categories.length ? column.categories : L.categories.map((c) => c.id)) : defaultCategory ? [defaultCategory] : L.categories.map((c) => c.id));
+    setCats(column ? (column.categories.length ? column.categories.filter((id) => id === LTA_TRACKER || types.includes(id)) : types) : tracker ? [tracker] : types);
     setTried(false);
     // Only reset when the dialog opens or switches column (not on every data change).
   }, [open, column?.id]);
@@ -78,7 +101,7 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
   const issues = [
     !trimmed && 'Give the column a name.',
     dup && 'Another custom column already uses that name.',
-    !cats.length && 'Pick at least one category.',
+    !cats.length && 'Pick at least one tracker.',
     type === 'select' && !pendingOpts.some((o) => o.trim()) && 'Add at least one dropdown choice.',
   ].filter(Boolean) as string[];
 
@@ -92,12 +115,14 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
   const save = () => {
     setTried(true);
     if (issues.length) return;
-    const categories = cats.length === L.categories.length ? [] : cats;
+    // Empty means every proposal type, including ones added later.
+    const categories = !cats.includes(LTA_TRACKER) && types.every((id) => cats.includes(id)) ? [] : cats;
     if (column) {
       store.updateCustomColumn(column.id, { name: trimmed, type, options: pendingOpts, categories });
       toast(`“${trimmed}” column updated`, { tone: 'success' });
     } else {
-      store.addCustomColumn({ name: trimmed, type, options: pendingOpts, categories });
+      const id = store.addCustomColumn({ name: trimmed, type, options: pendingOpts, categories });
+      if (after && tracker && cats.includes(tracker)) placeAfter(tracker, id, after);
       toast(`“${trimmed}” column added`, { tone: 'success' });
     }
     onClose();
@@ -125,9 +150,9 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
     >
       <div className="stack-lg col-modal">
         <Field label="Column name" required>
-          <input className={cx('input', tried && (!trimmed || dup) && 'is-invalid')} autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Customer, Contract value, RFQ received" onKeyDown={(e) => e.key === 'Enter' && type !== 'select' && save()} />
+          <input className={cx('input', tried && (!trimmed || dup) && 'is-invalid')} data-autofocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Customer, Contract value, RFQ received" onKeyDown={(e) => e.key === 'Enter' && type !== 'select' && save()} />
         </Field>
-        <Field label="Type" hint={typeLocked ? `Locked: ${used} proposal${used === 1 ? '' : 's'} already have a value. Clear them or make a new column to change type.` : COLUMN_TYPES.find((t) => t.value === type)?.hint}>
+        <Field label="Type" group hint={typeLocked ? `Locked: ${used} record${used === 1 ? ' already has' : 's already have'} a value. Clear them or make a new column to change type.` : COLUMN_TYPES.find((t) => t.value === type)?.hint}>
           {typeLocked ? (
             <div className="input is-static">{typeLabel(type)}</div>
           ) : (
@@ -135,7 +160,7 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
           )}
         </Field>
         {type === 'select' && (
-          <Field label="Dropdown choices" required>
+          <Field label="Dropdown choices" required group>
             <div className="opt-editor">
               {options.map((o, i) => (
                 <div key={i} className="opt-editor-row">
@@ -166,9 +191,9 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
             </div>
           </Field>
         )}
-        <Field label="Show on" hint="Which Proposal Tracker tabs get this column.">
+        <Field label="Show on" hint="Which trackers get this column." group>
           <div className="cat-checks">
-            {L.categories.map((c) => {
+            {[...L.categories, { id: LTA_TRACKER, name: 'LTAs', color: '#1F3F66' }].map((c) => {
               const on = cats.includes(c.id);
               return (
                 <button key={c.id} type="button" className={cx('cat-check', on && 'is-on')} aria-pressed={on} onClick={() => setCats(on ? cats.filter((x) => x !== c.id) : [...cats, c.id])} style={{ ['--cat' as string]: c.color }}>
@@ -187,16 +212,15 @@ export function CustomColumnModal({ open, onClose, column, defaultCategory }: { 
             ))}
           </ul>
         )}
-        <p className="muted small">Custom columns are shared: in live mode everyone sees the change. Hiding a column from the Columns menu only affects this browser.</p>
+        <p className="muted small">Columns are shared: everyone sees the change.</p>
       </div>
     </Modal>
   );
 }
 
-/** Field-style editor for a custom value (proposal drawer). */
-export function CustomFieldInput({ col, p }: { col: CustomColumn; p: Proposal }) {
-  const v = p.custom?.[col.id] ?? null;
-  const set = (nv: CustomValue) => store.setCustomValue(p.id, col.id, nv);
+/** Field-style editor for a custom value (proposal drawer, LTA form). */
+export function CustomFieldInput({ col, value, onChange: set }: { col: CustomColumn; value: CustomValue | undefined; onChange: (v: CustomValue) => void }) {
+  const v = value ?? null;
   const [text, setText] = useState(v == null ? '' : String(v));
   useEffect(() => setText(v == null ? '' : String(v)), [v]);
   switch (col.type) {

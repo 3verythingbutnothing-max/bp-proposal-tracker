@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS } from './defaults';
-import type { Agreement, AppData, LtaPerson, Proposal, Settings } from './types';
+import { DEFAULT_SETTINGS, MODULAR_UPDATE_NOTE } from './defaults';
+import { defaultLtaGoal, LTA_GOAL_ID } from './goals';
+import type { Agreement, AppData, Goal, LtaPerson, Proposal, Settings, UpdateNote } from './types';
 
 /**
  * Fill fields added in later versions so older saved, shared or imported data still loads.
@@ -13,13 +14,33 @@ export function normalizeProposal(p: Proposal): Proposal {
   return p.rounds && p.checklist && p.collaboratorIds ? p : { ...p, rounds: p.rounds ?? [], checklist: p.checklist ?? [], collaboratorIds: p.collaboratorIds ?? [] };
 }
 
+/** Workspaces from before goals were editable have one LTA goal, kept as a team goal. */
+function upgradeGoals(s: Partial<Settings> | undefined): Goal[] {
+  const goals = Array.isArray(s?.goals) ? s.goals : [];
+  if (goals.some((g) => g.id === LTA_GOAL_ID)) return goals;
+  return [defaultLtaGoal(typeof s?.ltaGoal === 'number' ? s.ltaGoal : undefined, s?.ltaPersonGoals), ...goals];
+}
+
+/**
+ * A workspace keeps its own list of update notes, so the note for editable goals is added with the
+ * goals themselves. Once the settings are saved it is an ordinary note: removing it is final.
+ */
+function upgradeNotes(s: Partial<Settings> | undefined): UpdateNote[] {
+  const notes = s?.updateNotes;
+  if (!notes) return DEFAULT_SETTINGS.updateNotes;
+  return Array.isArray(s.goals) || notes.some((n) => n.id === MODULAR_UPDATE_NOTE.id) ? notes : [MODULAR_UPDATE_NOTE, ...notes];
+}
+
 export function normalizeSettings(s: Settings): Settings {
-  if (s && Array.isArray(s.customColumns) && Array.isArray(s.updateNotes) && typeof s.ltaGoal === 'number' && typeof s.ltaExpiringDays === 'number') return s;
+  const complete =
+    s && Array.isArray(s.customColumns) && Array.isArray(s.updateNotes) && typeof s.ltaGoal === 'number' && typeof s.ltaExpiringDays === 'number' && Array.isArray(s.goals) && s.goals.some((g) => g.id === LTA_GOAL_ID);
+  if (complete) return s;
   return {
     ...DEFAULT_SETTINGS,
     ...s,
     customColumns: s?.customColumns ?? [],
-    updateNotes: s?.updateNotes ?? DEFAULT_SETTINGS.updateNotes,
+    updateNotes: upgradeNotes(s),
+    goals: upgradeGoals(s),
     ltaGoal: typeof s?.ltaGoal === 'number' ? s.ltaGoal : DEFAULT_SETTINGS.ltaGoal,
     ltaExpiringDays: typeof s?.ltaExpiringDays === 'number' ? s.ltaExpiringDays : DEFAULT_SETTINGS.ltaExpiringDays,
   };

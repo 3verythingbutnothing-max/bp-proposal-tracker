@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { countsTowardGoal, goalByOwner, goalLeft, goalProgress, personGoal, personKey, signedByNow, signedBetween } from '../../domain/lta';
+import { goalTarget, isIndividual, personTarget } from '../../domain/goals';
+import { countsTowardGoal, goalByOwner, goalLeft, goalProgress, personKey, signedByNow, signedBetween } from '../../domain/lta';
 import type { Agreement, Employee } from '../../domain/types';
-import { useLookups } from '../../state/hooks';
+import { useLookups, useLtaGoal } from '../../state/hooks';
 import { useData } from '../../state/store';
 import { setUI, useUI, type LtaGoalView } from '../../state/ui';
 import { Donut, Legend } from '../../ui/charts';
@@ -17,15 +18,21 @@ const TO_GO = '#E3E6EB';
 
 const scrollToGoal = () => document.getElementById('sec-lta-goal')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-/** Yearly (team) or individual goal. Each Analytics view remembers its own choice for the session. */
+/**
+ * Yearly (team) or individual goal. Each Analytics view remembers its own choice for the session.
+ * LTAs are a team goal unless "Track individually" is on in Configuration, so then it is always yearly.
+ */
 export function useGoalView(page: 'team' | 'individual'): [LtaGoalView, (v: LtaGoalView) => void] {
+  const individual = isIndividual(useLtaGoal());
   const view = useUI((s) => s.ltaGoalView[page]);
-  return [view, (v) => setUI((s) => ({ ltaGoalView: { ...s.ltaGoalView, [page]: v } }))];
+  return [individual ? view : 'yearly', (v) => setUI((s) => ({ ltaGoalView: { ...s.ltaGoalView, [page]: v } }))];
 }
 
-export function GoalSwitch({ page }: { page: 'team' | 'individual' }) {
+/** Switches between the two goals, with an optional label. Nothing to show for a team-only goal. */
+export function GoalSwitch({ page, label }: { page: 'team' | 'individual'; label?: string }) {
   const [view, setView] = useGoalView(page);
-  return (
+  if (!isIndividual(useLtaGoal())) return null;
+  const control = (
     <Segmented
       size="sm"
       label="LTA goal"
@@ -37,10 +44,18 @@ export function GoalSwitch({ page }: { page: 'team' | 'individual' }) {
       ]}
     />
   );
+  if (!label) return control;
+  return (
+    <div className="labeled-switch">
+      <span className="muted small">{label}</span>
+      {control}
+    </div>
+  );
 }
 
 /** Two panes side by side that slide between each other. The hidden one can't be focused or read. */
 function GoalPanes({ view, yearly, individual }: { view: LtaGoalView; yearly: ReactNode; individual: ReactNode }) {
+  if (!isIndividual(useLtaGoal())) return <>{yearly}</>;
   return (
     <div className="goal-panes">
       <div className={cx('goal-track', view === 'individual' && 'is-second')}>
@@ -59,10 +74,10 @@ function GoalPanes({ view, yearly, individual }: { view: LtaGoalView; yearly: Re
 function useGoalData(scope: AnalyticsScope) {
   const L = useLookups();
   const all = useData((d) => d.agreements);
-  const settings = useData((d) => d.settings);
+  const goal = useLtaGoal();
   const ids = scope.dims.employeeIds;
   const list = ids.length ? all.filter((a) => ids.some((id) => personKey(a.owner) === `emp:${id}`)) : all;
-  return { L, all, list, settings, goalFor: (id: string) => personGoal(settings, L.employees, id) };
+  return { L, all, list, individual: isIndividual(goal), target: goalTarget(goal, scope.year), goalFor: (id: string) => personTarget(goal, scope.year, L.employees, id) };
 }
 
 function GoalDelta({ list, scope }: { list: Agreement[]; scope: AnalyticsScope }) {
@@ -73,15 +88,19 @@ function GoalDelta({ list, scope }: { list: Agreement[]; scope: AnalyticsScope }
 }
 
 export function TeamLtaKpi({ scope }: { scope: AnalyticsScope }) {
-  const { list, settings } = useGoalData(scope);
-  const g = goalProgress(list, scope.year, settings.ltaGoal, scope.today);
-  return <KpiTile label="LTAs" value={<OfGoal n={g.signed} goal={settings.ltaGoal} />} delta={<GoalDelta list={list} scope={scope} />} sub={`${scope.year} goal · ${goalLeft(g.signed, settings.ltaGoal)}`} onClick={scrollToGoal} />;
+  const { list, target } = useGoalData(scope);
+  const g = goalProgress(list, scope.year, target, scope.today);
+  return <KpiTile label="LTAs" value={<OfGoal n={g.signed} goal={target} />} delta={<GoalDelta list={list} scope={scope} />} sub={`${scope.year} goal · ${goalLeft(g.signed, target)}`} onClick={scrollToGoal} />;
 }
 
 export function PersonLtaKpi({ scope, employeeId }: { scope: AnalyticsScope; employeeId: string }) {
-  const { all, goalFor } = useGoalData(scope);
+  const { all, individual, target, goalFor } = useGoalData(scope);
   const mine = all.filter((a) => personKey(a.owner) === `emp:${employeeId}`);
   const n = goalProgress(mine, scope.year, 1, scope.today).signed;
+  if (!individual) {
+    const team = goalProgress(all, scope.year, target, scope.today).signed;
+    return <KpiTile label="LTAs" value={n} delta={<GoalDelta list={mine} scope={scope} />} sub={`${scope.year} · team goal ${team} of ${target}`} onClick={scrollToGoal} />;
+  }
   const goal = goalFor(employeeId);
   return <KpiTile label="LTAs" value={<OfGoal n={n} goal={goal} />} delta={<GoalDelta list={mine} scope={scope} />} sub={`${scope.year} individual goal · ${goalLeft(n, goal)}`} onClick={scrollToGoal} />;
 }
@@ -97,10 +116,9 @@ function OfGoal({ n, goal }: { n: number; goal: number }) {
 
 /** Headline panel beside on-time and first-pass: the team's year, or each person against their own goal. */
 export function TeamLtaPanel({ scope, onEmployee }: { scope: AnalyticsScope; onEmployee: (id: string) => void }) {
-  const { L, list, settings, goalFor } = useGoalData(scope);
+  const { L, list, target: goal, goalFor } = useGoalData(scope);
   const [view] = useGoalView('team');
   const { year, today } = scope;
-  const goal = settings.ltaGoal;
   const g = goalProgress(list, year, goal, today);
   const owners = goalByOwner(list, year);
   const ids = scope.dims.employeeIds;
@@ -158,15 +176,15 @@ export function TeamLtaPanel({ scope, onEmployee }: { scope: AnalyticsScope; onE
   );
 }
 
-/** One person: their own goal, or their part of the team's year. */
+/** One person: their part of the team's year, or their own goal when LTAs are tracked individually. */
 export function PersonLtaPanel({ scope, employeeId }: { scope: AnalyticsScope; employeeId: string }) {
-  const { L, all, settings, goalFor } = useGoalData(scope);
+  const { L, all, target, individual, goalFor } = useGoalData(scope);
   const [view] = useGoalView('individual');
   const { year, today } = scope;
   const emp = L.empById.get(employeeId);
   const key = `emp:${employeeId}`;
   const name = emp?.displayName ?? '';
-  const g = goalProgress(all, year, settings.ltaGoal, today);
+  const g = goalProgress(all, year, target, today);
   const own = goalByOwner(all, year).get(key) ?? 0;
   const goal = goalFor(employeeId);
   const inYear = signedBetween(all, `${year}-01-01`, `${year}-12-31`);
@@ -181,15 +199,22 @@ export function PersonLtaPanel({ scope, employeeId }: { scope: AnalyticsScope; e
     { key: 'rest', label: 'Everyone else', color: REST_OF_TEAM, value: g.signed - own },
     { key: 'togo', label: 'To go', color: TO_GO, value: g.remaining },
   ];
+  const credit = (
+    <dl className="stat-list">
+      <div><dt>As collaborator</dt><dd>{collaborated}</dd></div>
+      {offGoal > 0 && <div><dt>Owned, not in goal</dt><dd>{offGoal}</dd></div>}
+    </dl>
+  );
   return (
     <Panel title="LTAs" id="sec-lta-goal" actions={<GoalSwitch page="individual" />}>
       <GoalPanes
         view={view}
         yearly={
           <div className="outcome-block">
-            <Donut slices={team} centerValue={g.signed} centerLabel={`of ${settings.ltaGoal}`} size={190} ariaLabel={`${g.signed} of ${settings.ltaGoal} LTAs toward the ${year} goal, ${own} by ${name}`} />
+            <Donut slices={team} centerValue={g.signed} centerLabel={`of ${target}`} size={190} ariaLabel={`${g.signed} of ${target} LTAs toward the ${year} goal, ${own} by ${name}`} />
             <div className="outcome-stats">
               <Legend layout="column" items={team} />
+              {!individual && credit}
             </div>
           </div>
         }
@@ -198,10 +223,7 @@ export function PersonLtaPanel({ scope, employeeId }: { scope: AnalyticsScope; e
             <Donut slices={mine} centerValue={own} centerLabel={`of ${goal}`} size={190} ariaLabel={`${own} of ${goal} LTAs toward ${name}'s ${year} goal`} />
             <div className="outcome-stats">
               <Legend layout="column" items={mine} />
-              <dl className="stat-list">
-                <div><dt>As collaborator</dt><dd>{collaborated}</dd></div>
-                {offGoal > 0 && <div><dt>Owned, not in goal</dt><dd>{offGoal}</dd></div>}
-              </dl>
+              {credit}
             </div>
           </div>
         }
@@ -215,19 +237,20 @@ function GoalNote({ year }: { year: number }) {
   return (
     <p className="muted small goal-note">
       All of {year}, credited to the owner.{' '}
-      <a className="link-btn" href="#/config?section=ltas" data-pdf-skip>
+      <a className="link-btn" href="#/config?section=goals" data-pdf-skip>
         Change goals
       </a>
     </p>
   );
 }
 
-/** Comparison table cell: owned LTAs against the yearly or the individual goal. */
+/** Comparison table cell: owned LTAs, against a goal only when LTAs are tracked individually. */
 export function LtaGoalCell({ scope, employeeId }: { scope: AnalyticsScope; employeeId: string }) {
-  const { all, settings, goalFor } = useGoalData(scope);
+  const { all, individual, target, goalFor } = useGoalData(scope);
   const [view] = useGoalView('team');
   const n = goalByOwner(all, scope.year).get(`emp:${employeeId}`) ?? 0;
-  const goal = view === 'yearly' ? settings.ltaGoal : goalFor(employeeId);
+  if (!individual) return <>{n}</>;
+  const goal = view === 'yearly' ? target : goalFor(employeeId);
   return (
     <span className="cell-donut">
       <MiniDonut value={Math.min(1, n / goal)} size={34} color={LTA_COLOR} rest={TO_GO} />

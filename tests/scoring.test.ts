@@ -91,7 +91,7 @@ describe('weighted calculation', () => {
     expect(r.final).toBeNull();
     expect(r.tier).toBeNull();
   });
-  it('honours rounding modes while retaining the unrounded score', () => {
+  it('honors rounding modes while retaining the unrounded score', () => {
     const i = inputs([3, 4, 2, 3, 2], 4); // 58.25
     expect(computeComplexity(i, { ...cfg, rounding: 'ceil' }, spares).rounded).toBe(59);
     expect(computeComplexity(i, { ...cfg, rounding: 'floor' }, spares).rounded).toBe(58);

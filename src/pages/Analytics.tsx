@@ -29,7 +29,7 @@ export function Analytics() {
   const today = useToday();
   const view = route.query.get('view') === 'individual' ? 'individual' : 'team';
 
-  // Initialise once per session from Configuration defaults; afterwards the selection persists.
+  // Initialize once per session from Configuration defaults; afterward the selection persists.
   useEffect(() => {
     if (!st) {
       const init: AnalyticsState = {

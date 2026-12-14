@@ -361,7 +361,7 @@ function Bucket({
         >
           <IconGrip size={16} />
         </span>
-        <button type="button" className="bucket-identity" onClick={pop.toggle} aria-haspopup="dialog" aria-label={`${employee.displayName} — edit name and colour`}>
+        <button type="button" className="bucket-identity" onClick={pop.toggle} aria-haspopup="dialog" aria-label={`${employee.displayName} — edit name and color`}>
           <Avatar employee={employee} size={34} />
           <span className="bucket-name">{employee.displayName}</span>
           {!employee.active && <span className="mini-flag">Archived</span>}
@@ -708,7 +708,7 @@ function EmployeePopover({ employee, anchor, open, onClose }: { employee: Employ
             <input className="input" value={initials} maxLength={3} onChange={(e) => setInitials(e.target.value.toUpperCase())} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
           </label>
         </div>
-        <div className="field-label">Colour — used in every chart and avatar</div>
+        <div className="field-label">Color — used in every chart and avatar</div>
         <ColorPicker value={employee.color} swatches={EMPLOYEE_SWATCHES} onChange={(c) => store.updateEmployee(employee.id, { color: c })} />
         <button type="button" className="menu-item" onClick={() => { onClose(); navigate('config', { section: 'team' }); }}>
           <IconSettings size={16} /> Employee settings

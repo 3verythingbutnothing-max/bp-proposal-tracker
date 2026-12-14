@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { fmtDate } from '../../domain/dates';
+import { goalTarget } from '../../domain/goals';
 import { countsTowardGoal, cumulativeByMonth, goalProgress, involves, ltaStatus, personKey, personName, signedBetween, tallyPeople } from '../../domain/lta';
 import type { Agreement } from '../../domain/types';
-import { useLookups } from '../../state/hooks';
+import { useLookups, useLtaGoal } from '../../state/hooks';
 import { useData } from '../../state/store';
 import { navigate } from '../../state/ui';
 import { LineChart } from '../../ui/charts';
@@ -21,7 +22,7 @@ function openLtas(query: Record<string, string> = {}) {
 export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
   const L = useLookups();
   const all = useData((d) => d.agreements);
-  const goal = useData((d) => d.settings.ltaGoal);
+  const ltaGoal = useLtaGoal();
   const windowDays = useData((d) => d.settings.ltaExpiringDays);
   const { year, today, period } = scope;
   // Only the employee filter applies to LTAs (they have no category, tier or refresh).
@@ -30,6 +31,7 @@ export function TeamLtaSection({ scope }: { scope: AnalyticsScope }) {
   const otherFilters = scope.dims.categoryIds.length > 0 || scope.dims.tiers.length > 0 || scope.dims.refresh !== 'all';
   // Progress toward the goal goes by owner, so a filter never counts an LTA for a collaborator.
   const owned = useMemo(() => (emp.length ? all.filter((a) => emp.some((id) => personKey(a.owner) === `emp:${id}`)) : all), [all, emp]);
+  const goal = goalTarget(ltaGoal, year);
   const g = goalProgress(owned, year, goal, today);
   const inPeriod = signedBetween(list, period.start, period.end);
   const offGoal = inPeriod.filter((a) => !countsTowardGoal(a)).length;

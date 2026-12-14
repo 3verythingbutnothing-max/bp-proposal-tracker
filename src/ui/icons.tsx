@@ -50,3 +50,7 @@ export const IconChecklist = (p: P) => <Svg {...p}><path d="M3.5 5.5l1.5 1.5 2.5
 export const IconSort = (p: P) => <Svg {...p}><path d="M6.5 4v12M3.5 13l3 3 3-3M13.5 16V4M10.5 7l3-3 3 3" /></Svg>;
 export const IconCalendar = (p: P) => <Svg {...p}><rect x="3.5" y="4.5" width="13" height="12" rx="1.5" /><path d="M3.5 8.5h13M7 3v3M13 3v3" /></Svg>;
 export const IconTask = (p: P) => <Svg {...p}><rect x="3.5" y="3.5" width="13" height="13" rx="2.5" /><path d="M7 10l2 2 4-4.5" /></Svg>;
+export const IconArrowLeft = (p: P) => <Svg {...p}><path d="M16 10H4.5M9 5.5L4.5 10 9 14.5" /></Svg>;
+export const IconArrowRight = (p: P) => <Svg {...p}><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5" /></Svg>;
+export const IconEyeOff = (p: P) => <Svg {...p}><path d="M8.2 5.2A7.6 7.6 0 0 1 10 5c4 0 6.5 3.2 7.2 5a9.6 9.6 0 0 1-2 2.8M5.4 6.9A9.5 9.5 0 0 0 2.8 10c.7 1.8 3.2 5 7.2 5 1.2 0 2.3-.3 3.2-.7M3.5 3.5l13 13M8.6 8.7a2 2 0 0 0 2.7 2.7" /></Svg>;
+export const IconTarget = (p: P) => <Svg {...p}><circle cx="10" cy="10" r="6.5" /><circle cx="10" cy="10" r="2.5" /></Svg>;

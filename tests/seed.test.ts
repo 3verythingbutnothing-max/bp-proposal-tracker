@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateSeed } from '../src/data/seed';
 import { buildRows, completedIn, countBy, summarize } from '../src/domain/analytics';
 import { computeComplexity } from '../src/domain/scoring';
-import { CATEGORY_IDS } from '../src/domain/types';
+import { DEFAULT_CATEGORIES } from '../src/domain/defaults';
 
 const anchor = '2026-12-02';
 const data = generateSeed(anchor);
@@ -84,7 +84,7 @@ describe('synthetic dataset', () => {
     for (const t of ['C1', 'C2', 'C3', 'C4', 'C5'] as const) expect(s.complexity.byTier[t]).toBeGreaterThan(0);
     // Employee and category counts reconcile to total completed.
     const byEmp = countBy(done, (r) => r.ownerId, data.employees.map((e) => e.id));
-    const byCat = countBy(done, (r) => r.p.category, CATEGORY_IDS);
+    const byCat = countBy(done, (r) => r.p.category, DEFAULT_CATEGORIES.map((c) => c.id));
     expect(Object.values(byEmp).reduce((a, b) => a + b, 0)).toBe(s.completed);
     expect(Object.values(byCat).reduce((a, b) => a + b, 0)).toBe(s.completed);
     // Performance is realistic, not uniform.

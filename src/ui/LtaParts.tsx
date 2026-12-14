@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
+import { LTA_TRACKER } from '../domain/columns';
 import { diffDays, fmtDate, todayISO } from '../domain/dates';
+import { goalTarget } from '../domain/goals';
 import { countsTowardGoal, fromEmployee, goalScale, isLink, LTA_ROLES, LTA_STATUS_LABEL, ltaStatus, parsePartNumbers, personKey, personName, roleOf, TERM_PRESETS, termEnd, type LtaStatus } from '../domain/lta';
-import type { Agreement, Employee, LtaPerson, LtaRole } from '../domain/types';
-import { useLookups } from '../state/hooks';
+import type { Agreement, CustomValue, Employee, LtaPerson, LtaRole } from '../domain/types';
+import { useLookups, useLtaGoal } from '../state/hooks';
 import { store, useData, useStore, useToday } from '../state/store';
 import { toast } from '../state/ui';
+import { columnsFor, CustomFieldInput } from './CustomColumns';
 import { IconCopy, IconExternal, IconPlus, IconTrash } from './icons';
 import { Avatar, Button, Checkbox, Field, Modal, Select, cx } from './primitives';
 import { DateInput } from './ProposalDrawer';
@@ -248,7 +251,10 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
   const [fileRef, setFileRef] = useState('');
   const [notes, setNotes] = useState('');
   const [inGoal, setInGoal] = useState(true);
-  const goal = useData((d) => d.settings.ltaGoal);
+  const ltaGoal = useLtaGoal();
+  const [custom, setCustom] = useState<Record<string, CustomValue>>({});
+  const allColumns = useData((d) => d.settings.customColumns);
+  const customColumns = useMemo(() => columnsFor(allColumns, LTA_TRACKER), [allColumns]);
   const [tried, setTried] = useState(false);
   const suppliers = useData((d) => d.agreements);
   const supplierList = useMemo(() => [...new Set(suppliers.map((a) => a.supplier))].sort(), [suppliers]);
@@ -264,6 +270,7 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
     setExpires(agreement?.expiresDate ?? null);
     setFileRef(agreement?.fileRef ?? '');
     setNotes(agreement?.notes ?? '');
+    setCustom(agreement?.custom ?? {});
     setInGoal(agreement ? countsTowardGoal(agreement) : true);
     setTried(false);
     // Reset only when the dialog opens or switches record.
@@ -271,6 +278,7 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
 
   const partList = parsePartNumbers(parts);
   const today = todayISO();
+  const goalYear = Number((signed ?? today).slice(0, 4));
   const issues = [
     !supplier.trim() && 'Add the supplier.',
     !partList.length && 'Add at least one part number.',
@@ -282,7 +290,7 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
   const save = () => {
     setTried(true);
     if (issues.length) return;
-    store.saveAgreement({ id: agreement?.id, supplier, partNumbers: partList, owner: owner[0], collaborators: collabs, signedDate: signed!, countsTowardGoal: inGoal, expiresDate: expires, fileRef, notes });
+    store.saveAgreement({ id: agreement?.id, supplier, partNumbers: partList, owner: owner[0], collaborators: collabs, signedDate: signed!, countsTowardGoal: inGoal, expiresDate: expires, fileRef, notes, custom });
     toast(agreement ? 'LTA updated' : `${supplier.trim()} LTA added`, { tone: 'success' });
     onClose();
   };
@@ -330,7 +338,9 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
         <label className={cx('goal-check', !inGoal && 'is-off')}>
           <Checkbox checked={inGoal} onChange={setInGoal} label="Counts toward our goal" />
           <span>
-            <b>Counts toward our goal of {goal}</b>
+            <b>
+              Counts toward our {goalYear} goal of {goalTarget(ltaGoal, goalYear)}
+            </b>
             <span className="field-hint">{goalHint(inGoal, owner[0], L.empById)}</span>
           </span>
         </label>
@@ -365,6 +375,15 @@ export function LtaEditor({ open, agreement, onClose }: { open: boolean; agreeme
         <Field label="Notes">
           <textarea className="input" rows={3} value={notes} maxLength={3000} placeholder="Terms worth remembering, renewal plans…" onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        {customColumns.length > 0 && (
+          <div className="form-grid">
+            {customColumns.map((c) => (
+              <Field key={c.id} label={c.name} group>
+                <CustomFieldInput col={c} value={custom[c.id]} onChange={(v) => setCustom((m) => ({ ...m, [c.id]: v }))} />
+              </Field>
+            ))}
+          </div>
+        )}
         {tried && issues.length > 0 && (
           <ul className="form-issues" role="alert">
             {issues.map((i) => (

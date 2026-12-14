@@ -186,7 +186,7 @@ describe('single source of truth workflows', () => {
     expect(completedIn(store.rows(today), { ...ALL, employeeIds: ['emp-jay'] }).length).toBe(before);
   });
 
-  it('colour changes propagate from the single employee record', () => {
+  it('color changes propagate from the single employee record', () => {
     store.updateEmployee('emp-giselle', { color: '#8A4FBF' });
     expect(store.data.employees.find((e) => e.id === 'emp-giselle')!.color).toBe('#8A4FBF');
   });
@@ -232,11 +232,7 @@ describe('custom tracker columns', () => {
     expect(store.get(p.id)).toBe(before);
   });
 
-  it('reorders columns and loads older settings without the field', async () => {
-    const a = store.addCustomColumn({ name: 'A', type: 'text' });
-    const b = store.addCustomColumn({ name: 'B', type: 'date' });
-    store.moveCustomColumn(b, -1);
-    expect(store.customColumns.map((c) => c.id)).toEqual([b, a]);
+  it('loads older settings without the field', async () => {
     const { normalizeData } = await import('../src/domain/normalize');
     const old = { ...store.data, settings: { ...store.data.settings, customColumns: undefined as never } };
     expect(normalizeData(old).settings.customColumns).toEqual([]);
@@ -261,16 +257,16 @@ describe('not-tracked fields', () => {
 });
 
 describe('update notes', () => {
-  it('starts with v0.2 and v0.1 and adds, edits, removes and restores notes', async () => {
-    expect(store.updateNotes.map((n) => n.version)).toEqual(['v0.2', 'v0.1']);
-    expect(store.updateNotes[1].body).toContain('IPT Proposal Hub');
-    const id = store.saveUpdateNote({ version: ' v0.3 ', date: today, title: '', body: ' - Change ' });
-    expect(store.updateNotes[0]).toMatchObject({ id, version: 'v0.3', body: '- Change' });
+  it('starts with the notes of each version and adds, edits, removes and restores notes', async () => {
+    expect(store.updateNotes.map((n) => n.version)).toEqual(['v0.3', 'v0.2', 'v0.1']);
+    expect(store.updateNotes[2].body).toContain('IPT Proposal Hub');
+    const id = store.saveUpdateNote({ version: ' v0.4 ', date: today, title: '', body: ' - Change ' });
+    expect(store.updateNotes[0]).toMatchObject({ id, version: 'v0.4', body: '- Change' });
     store.saveUpdateNote({ ...store.updateNotes[0], body: 'Edited' });
-    expect(store.updateNotes).toHaveLength(3);
+    expect(store.updateNotes).toHaveLength(4);
     expect(store.updateNotes[0].body).toBe('Edited');
     const gone = store.removeUpdateNote(id)!;
-    expect(store.updateNotes).toHaveLength(2);
+    expect(store.updateNotes).toHaveLength(3);
     store.restoreUpdateNote(gone);
     // Notes describe the app, so resetting sample data or restoring an older backup keeps them.
     await store.resetDemo();

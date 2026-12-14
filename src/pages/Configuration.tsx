@@ -3,25 +3,28 @@ import { buildRows, completedIn, firstPassStats, leadStats, monthlySeries, onTim
 import { downloadText, toCSV } from '../domain/csv';
 import { fmtDateTime, MONTHS_SHORT, todayISO } from '../domain/dates';
 import { defaultScoringConfig } from '../domain/defaults';
-import { evenShare, personGoal } from '../domain/lta';
+import { goalTarget, isIndividual } from '../domain/goals';
 import { emptyComplexity, validateScoringConfig } from '../domain/scoring';
-import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, CustomColumn, Employee, Settings, Tag } from '../domain/types';
-import { CRITERION_IDS } from '../domain/types';
-import { useLookups } from '../state/hooks';
+import type { AppData, CategoryId, ComplexityConfig, ComplexityInputs, CriterionId, Settings, Tag } from '../domain/types';
+import { useLookups, useLtaGoal } from '../state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from '../state/store';
 import { navigate, toast, useUI } from '../state/ui';
 import { ComplexityScorer } from '../ui/ComplexityScorer';
-import { IconArchive, IconChevronDown, IconDownload, IconEdit, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
+import { IconArchive, IconChevronDown, IconDownload, IconPlus, IconRefresh, IconSearch, IconTrash, IconUpload } from '../ui/icons';
 import { ImportWizard } from '../ui/ImportWizard';
 import { SlideIndicator, useSlideIndicator } from '../ui/slide';
-import { Avatar, Button, CategoryChip, ColorPicker, Field, IconButton, Modal, Popover, Segmented, Select, Toggle, cx, usePopover } from '../ui/primitives';
+import { Avatar, Button, CommitInput, Field, Modal, Segmented, Select, Toggle, cx } from '../ui/primitives';
 import { EMPLOYEE_SWATCHES, TAG_SWATCHES } from '../ui/uiConstants';
-import { CustomColumnModal, removeColumn, typeLabel, useColumnUsage } from '../ui/CustomColumns';
+import { GoalsSection } from './config/Goals';
+import { ColorButton, SettingRow } from './config/parts';
+import { ProposalTypesSection } from './config/ProposalTypes';
+import { TrackerColumnsSection } from './config/TrackerColumns';
 
 const SECTIONS = [
   { key: 'team', label: 'Team members' },
-  { key: 'categories', label: 'Proposal categories' },
+  { key: 'categories', label: 'Proposal types' },
   { key: 'columns', label: 'Tracker columns' },
+  { key: 'goals', label: 'Goals' },
   { key: 'tags', label: 'Tags' },
   { key: 'scoring', label: 'Complexity scoring' },
   { key: 'analytics', label: 'Analytics settings' },
@@ -49,8 +52,9 @@ export function Configuration() {
         </nav>
         <div className="config-body" key={section}>
           {section === 'team' && <TeamSection />}
-          {section === 'categories' && <CategoriesSection />}
-          {section === 'columns' && <ColumnsSection />}
+          {section === 'categories' && <ProposalTypesSection />}
+          {section === 'columns' && <TrackerColumnsSection />}
+          {section === 'goals' && <GoalsSection />}
           {section === 'tags' && <TagsSection />}
           {section === 'scoring' && <ScoringSection />}
           {section === 'analytics' && <AnalyticsSection />}
@@ -63,36 +67,6 @@ export function Configuration() {
 }
 
 /* ───────────── Team ───────────── */
-
-function ColorButton({ color, onChange, swatches, label }: { color: string; onChange: (c: string) => void; swatches: string[]; label: string }) {
-  const pop = usePopover();
-  return (
-    <>
-      <button type="button" className="color-btn" style={{ background: color }} onClick={pop.toggle} aria-label={`${label} colour ${color}`} data-tip="Change colour" />
-      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} width={268}>
-        <div className="pad-sm">
-          <ColorPicker value={color} swatches={swatches} onChange={onChange} />
-        </div>
-      </Popover>
-    </>
-  );
-}
-
-function CommitInput({ value, onCommit, className, label, maxLength }: { value: string; onCommit: (v: string) => void; className?: string; label: string; maxLength?: number }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  return (
-    <input
-      className={cx('input', className)}
-      value={v}
-      aria-label={label}
-      maxLength={maxLength}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v.trim() && v.trim() !== value && onCommit(v.trim())}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-    />
-  );
-}
 
 function TeamSection() {
   const L = useLookups();
@@ -122,7 +96,7 @@ function TeamSection() {
       <div className="config-table">
         <div className="config-row config-row-head team-grid">
           <span>Order</span>
-          <span>Colour</span>
+          <span>Color</span>
           <span>Full name</span>
           <span>Display name</span>
           <span>Initials</span>
@@ -192,54 +166,7 @@ function TeamSection() {
           Add employee
         </Button>
       </div>
-      <p className="muted small">Colours apply everywhere: board, avatars, every chart and legend. Archived employees keep their completed work in analytics.</p>
-    </section>
-  );
-}
-
-/* ───────────── Categories ───────────── */
-
-function CategoriesSection() {
-  const L = useLookups();
-  return (
-    <section className="config-section">
-      <h2>Proposal categories</h2>
-      <div className="cat-config">
-        {L.categories.map((c) => (
-          <div key={c.id} className="cat-card" style={{ ['--cat' as string]: c.color }}>
-            <div className="cat-card-head">
-              <ColorButton color={c.color} swatches={['#0B8F86', '#B87A14', '#4E5FD0', '#A8479F', '#2F6F9F', '#7A6A55', '#4F7C3A', '#B0482E']} label={c.name} onChange={(col) => store.updateCategory(c.id, { color: col })} />
-              <CommitInput value={c.name} label="Category name" onCommit={(v) => store.updateCategory(c.id, { name: v })} />
-            </div>
-            <div className="cat-card-body">
-              <Toggle checked={c.rangeBomsApply} onChange={(v) => store.updateCategory(c.id, { rangeBomsApply: v })} label="Range BOMs field and adjustment apply" />
-              <Toggle checked={c.usesPlanningStart} onChange={(v) => store.updateCategory(c.id, { usesPlanningStart: v })} label="Planning Start Date field" />
-              <label className="inline-field">
-                <span>Lead-time baseline</span>
-                <Select size="sm" label="Lead-time baseline" value={c.leadTimeBaseline} onChange={(v) => store.updateCategory(c.id, { leadTimeBaseline: v })} options={[{ value: 'kickoff', label: 'Kickoff date' }, { value: 'planningStart', label: 'Planning start date' }]} />
-              </label>
-              <div className="crit-checks">
-                <span className="field-label">Scoring criteria</span>
-                {L.config.criteria.map((cr) => (
-                  <label key={cr.id} className="check-line">
-                    <input
-                      type="checkbox"
-                      checked={c.criteria.includes(cr.id)}
-                      onChange={(e) => {
-                        const next = e.target.checked ? [...c.criteria, cr.id] : c.criteria.filter((x) => x !== cr.id);
-                        if (!next.length) return toast('At least one criterion is required', { tone: 'error' });
-                        store.updateCategory(c.id, { criteria: CRITERION_IDS.filter((id) => next.includes(id)) });
-                      }}
-                    />
-                    {cr.short} <span className="muted">({cr.weight}%)</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="muted small">Removing a criterion from a category makes that category score out of fewer points; completed proposals keep their frozen scores until recalculated.</p>
+      <p className="muted small">Colors apply everywhere: board, avatars, every chart and legend. Archived employees keep their completed work in analytics.</p>
     </section>
   );
 }
@@ -286,10 +213,10 @@ function TagsSection() {
       <div className="config-table">
         <div className="config-row config-row-head tag-grid">
           <span>Order</span>
-          <span>Colour</span>
+          <span>Color</span>
           <span>Name</span>
           <span className="num">Used on</span>
-          <span>Behaviour</span>
+          <span>Behavior</span>
           <span />
         </div>
         {list.map((t) => (
@@ -324,67 +251,6 @@ function TagsSection() {
   );
 }
 
-/* ───────────── Tracker columns ───────────── */
-
-function ColumnsSection() {
-  const L = useLookups();
-  const cols = useData((d) => d.settings.customColumns);
-  const usage = useColumnUsage();
-  const [modal, setModal] = useState<{ column: CustomColumn | null } | null>(null);
-  return (
-    <section className="config-section">
-      <div className="section-row">
-        <h2>Tracker columns</h2>
-        <Button variant="primary" icon={<IconPlus size={16} />} onClick={() => setModal({ column: null })}>
-          Add column
-        </Button>
-      </div>
-      <p className="muted">
-        Add your own columns to the Proposal Tracker: text, numbers, dates, dropdowns or checkboxes. Custom columns are shared with everyone and can be edited
-        right in the table. To hide a standard column just for yourself, use the <b>Columns</b> button on the tracker.
-      </p>
-      <div className="config-table">
-        <div className="config-row config-row-head col-grid">
-          <span>Order</span>
-          <span>Name</span>
-          <span>Type</span>
-          <span>Shown on</span>
-          <span className="num">Filled</span>
-          <span />
-        </div>
-        {cols.map((c, i) => (
-          <div key={c.id} className="config-row col-grid">
-            <span className="order-btns">
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => store.moveCustomColumn(c.id, -1)} aria-label={`Move ${c.name} left`} disabled={i === 0}>↑</button>
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => store.moveCustomColumn(c.id, 1)} aria-label={`Move ${c.name} right`} disabled={i === cols.length - 1}>↓</button>
-            </span>
-            <span className="strong">
-              {c.name}
-              {c.type === 'select' && <span className="muted small"> · {c.options.length} choice{c.options.length === 1 ? '' : 's'}</span>}
-            </span>
-            <span><span className="opt-type">{typeLabel(c.type)}</span></span>
-            <span className="col-cats">
-              {c.categories.length ? c.categories.map((id) => <CategoryChip key={id} category={L.catById.get(id)} compact />) : <span className="muted small">All categories</span>}
-            </span>
-            <span className="num">
-              {usage.get(c.id) ?? 0}
-              <span className="m-label-inline"> filled</span>
-            </span>
-            <span className="col-actions">
-              <Button size="sm" variant="ghost" icon={<IconEdit size={15} />} onClick={() => setModal({ column: c })}>Edit</Button>
-              <IconButton className="icon-btn-sm" label={`Remove ${c.name}`} onClick={() => removeColumn(c)}>
-                <IconTrash size={15} />
-              </IconButton>
-            </span>
-          </div>
-        ))}
-        {!cols.length && <div className="config-empty">No custom columns yet. Add one to track anything the standard columns don’t cover.</div>}
-      </div>
-      <CustomColumnModal open={!!modal} column={modal?.column} onClose={() => setModal(null)} />
-    </section>
-  );
-}
-
 /* ───────────── Scoring ───────────── */
 
 function ScoringSection() {
@@ -399,7 +265,7 @@ function ScoringSection() {
     c.rangeBoms = 4;
     return c;
   });
-  const [calcCat, setCalcCat] = useState<CategoryId>('spares');
+  const [calcCat, setCalcCat] = useState<CategoryId>(() => L.activeCategories[0].id);
   const [confirmRecalc, setConfirmRecalc] = useState(false);
   const [openCrit, setOpenCrit] = useState<CriterionId | null>('lineItems');
   const issues = useMemo(() => validateScoringConfig(draft), [draft]);
@@ -563,7 +429,7 @@ function ScoringSection() {
                 <Toggle checked={draft.capAtMax} onChange={(v) => setDraft((d) => ({ ...d, capAtMax: v }))} label={draft.capAtMax ? `Capped at ${draft.maxScore}` : 'Not capped'} />
               </Field>
             </div>
-            <p className="muted small">Normalised criterion score = (score − 1) ÷ 4 × weight. Final = base + Range BOM points. The unrounded score is retained; rounding only selects the tier.</p>
+            <p className="muted small">Normalized criterion score = (score − 1) ÷ 4 × weight. Final = base + Range BOM points. The unrounded score is retained; rounding only selects the tier.</p>
           </div>
         </div>
 
@@ -647,45 +513,28 @@ function ScoringSection() {
   );
 }
 
-/* ───────────── Analytics settings ───────────── */
+/* ───────────── LTAs ───────────── */
+
+const EXPIRING_WINDOWS = [30, 60, 90, 180];
 
 function LtaSection() {
   const settings = useData((d) => d.settings);
   const agreements = useData((d) => d.agreements);
-  const [goal, setGoal] = useState(String(settings.ltaGoal));
-  useEffect(() => setGoal(String(settings.ltaGoal)), [settings.ltaGoal]);
+  const goal = useLtaGoal();
+  const year = Number(todayISO().slice(0, 4));
   const samples = agreements.filter((a) => a.source === 'seed').length;
-  const commitGoal = () => {
-    const n = Math.round(Number(goal));
-    if (Number.isFinite(n) && n >= 1 && n <= 999) {
-      if (n !== settings.ltaGoal) {
-        store.updateSettings({ ltaGoal: n });
-        toast(`Yearly LTA goal set to ${n}`, { tone: 'success' });
-      }
-    } else setGoal(String(settings.ltaGoal));
-  };
-  const windows = [30, 60, 90, 180];
-  const L = useLookups();
-  const share = evenShare(settings.ltaGoal, L.employees);
-  const individualTotal = L.activeEmployees.reduce((n, e) => n + personGoal(settings, L.employees, e.id), 0);
   return (
     <section className="config-section">
       <h2>LTA settings</h2>
       <div className="settings-list">
-        <SettingRow title="Yearly goal" hint="Long-term agreements the group aims to make each calendar year. LTAs with “Counts toward our goal” unchecked are left out. Shown on the LTAs page and in Analytics.">
+        <SettingRow title="Yearly goal" hint={isIndividual(goal) ? 'A team goal, also tracked for each person.' : 'A team goal. Individual goals can be turned on in Goals.'}>
           <div className="goal-input">
-            <input type="number" className="input" min={1} max={999} value={goal} aria-label="Yearly LTA goal" onChange={(e) => setGoal(e.target.value)} onBlur={commitGoal} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-            <span className="muted">LTAs per year</span>
-          </div>
-        </SettingRow>
-        <SettingRow title="Individual goals" hint="Each teammate’s own goal for the year, shown in Analytics when you switch to Individual goal. Leave one empty for an even share of the yearly goal.">
-          <div className="person-goals">
-            {L.activeEmployees.map((e) => (
-              <PersonGoalInput key={e.id} employee={e} share={share} value={settings.ltaPersonGoals?.[e.id]} />
-            ))}
-            <span className="muted small">
-              Adds up to {individualTotal}, {individualTotal === settings.ltaGoal ? 'the same as' : individualTotal > settings.ltaGoal ? `${individualTotal - settings.ltaGoal} more than` : `${settings.ltaGoal - individualTotal} less than`} the yearly goal.
-            </span>
+            <b>
+              {goalTarget(goal, year)} LTAs in {year}
+            </b>
+            <a className="link-btn" href="#/config?section=goals">
+              Change in Goals
+            </a>
           </div>
         </SettingRow>
         <SettingRow title="Expiring soon" hint="An LTA ending within this window is flagged as expiring soon.">
@@ -693,7 +542,7 @@ function LtaSection() {
             label="Expiring soon window"
             value={String(settings.ltaExpiringDays)}
             onChange={(v) => store.updateSettings({ ltaExpiringDays: Number(v) })}
-            options={[...new Set([...windows, settings.ltaExpiringDays])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} days` }))}
+            options={[...new Set([...EXPIRING_WINDOWS, settings.ltaExpiringDays])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} days` }))}
           />
         </SettingRow>
         <SettingRow title="Sample LTAs" hint="Fictional agreements included to show how LTAs look. Remove them before recording real ones; your own LTAs are kept.">
@@ -716,29 +565,7 @@ function LtaSection() {
   );
 }
 
-function PersonGoalInput({ employee, share, value }: { employee: Employee; share: number; value: number | undefined }) {
-  const saved = value == null ? '' : String(value);
-  const [text, setText] = useState(saved);
-  useEffect(() => setText(saved), [saved]);
-  const commit = () => {
-    const n = Math.round(Number(text));
-    const valid = text.trim() !== '' && Number.isFinite(n) && n >= 1 && n <= 999;
-    if (text.trim() !== '' && !valid) return setText(saved);
-    if ((valid ? n : undefined) === value) return;
-    const goals = { ...store.data.settings.ltaPersonGoals };
-    if (valid) goals[employee.id] = n;
-    else delete goals[employee.id];
-    store.updateSettings({ ltaPersonGoals: goals });
-    toast(valid ? `${employee.displayName}’s LTA goal set to ${n}` : `${employee.displayName} is back to an even share`, { tone: 'success' });
-  };
-  return (
-    <label className="person-goal">
-      <Avatar employee={employee} size={26} />
-      <span>{employee.displayName}</span>
-      <input type="number" className="input" min={1} max={999} value={text} placeholder={String(share)} aria-label={`${employee.displayName}: LTA goal for the year`} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
-    </label>
-  );
-}
+/* ───────────── Analytics settings ───────────── */
 
 function AnalyticsSection() {
   const settings = useData((d) => d.settings);
@@ -765,7 +592,7 @@ function AnalyticsSection() {
             <Button size="sm" disabled={!hol || settings.holidays.includes(hol)} onClick={() => { up({ holidays: [...settings.holidays, hol].sort() }); setHol(''); }}>Add</Button>
           </div>
         </SettingRow>
-        <SettingRow title="Lead-time baseline" hint="Per category; edit in Proposal categories.">
+        <SettingRow title="Lead-time baseline" hint="Per proposal type; edit in Proposal types.">
           <div className="baseline-list">
             {L.categories.map((c) => (
               <span key={c.id}><b>{c.name}</b>: {c.leadTimeBaseline === 'planningStart' ? 'Planning start → completion' : 'Kickoff → completion'}</span>
@@ -793,18 +620,6 @@ function AnalyticsSection() {
         </SettingRow>
       </div>
     </section>
-  );
-}
-
-function SettingRow({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="setting-row">
-      <div>
-        <div className="setting-title">{title}</div>
-        {hint && <div className="muted small">{hint}</div>}
-      </div>
-      <div className="setting-control">{children}</div>
-    </div>
   );
 }
 
@@ -837,7 +652,7 @@ function DataSection() {
   const exportSummary = () => {
     const today = todayISO();
     const year = Number(today.slice(0, 4));
-    const rows = buildRows(data.proposals, { config: L.config, categories: L.categories, employees: L.employees, settings: data.settings, today });
+    const rows = buildRows(data.proposals, { config: L.config, categories: L.categories, settings: data.settings, today });
     const out: (string | number | null)[][] = [['Year', 'Month', 'Scope', 'Incoming', 'Completed', 'On-time %', 'First-pass %', 'Avg lead time', 'Refreshes', 'Avg complexity']];
     const scopes: { label: string; employeeIds: string[]; categoryIds: CategoryId[] }[] = [
       { label: 'Team', employeeIds: [], categoryIds: [] },

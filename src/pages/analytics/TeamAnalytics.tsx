@@ -8,6 +8,7 @@ import { openRecords } from '../../state/ui';
 import { BarChart, Donut, LineChart, Legend } from '../../ui/charts';
 import { Avatar, Segmented, Select } from '../../ui/primitives';
 import type { AnalyticsScope } from '../Analytics';
+import { GoalsPanel } from '../../ui/Goals';
 import { TeamLtaSection } from './LtaAnalytics';
 import { GoalSwitch, LtaGoalCell, TeamLtaKpi, TeamLtaPanel } from './LtaGoal';
 import { ClickCount, comparison, DataTable, Delta, FirstPassDonut, fmtDays, fmtScore, KpiTile, MiniDonut, NoData, OnTimeDonut, Panel, SectionTitle, Swatch } from './shared';
@@ -186,14 +187,11 @@ export function TeamAnalytics({ scope, onEmployee }: { scope: AnalyticsScope; on
             <TeamLtaPanel scope={scope} onEmployee={onEmployee} />
           </div>
 
+          <GoalsPanel year={scope.year} />
+
           <Panel
             title="Individual performance comparison"
-            actions={
-              <div className="labelled-switch">
-                <span className="muted small">LTAs against</span>
-                <GoalSwitch page="team" />
-              </div>
-            }
+            actions={<GoalSwitch page="team" label="LTAs against" />}
           >
             <ComparisonTable scope={scope} done={done} employees={contributingEmps} onEmployee={onEmployee} unit={unit} />
           </Panel>
@@ -271,7 +269,7 @@ function periodShort(scope: AnalyticsScope) {
   return `${scope.period.start} to ${scope.period.end}`;
 }
 
-/** Bars per category, each in its category colour. */
+/** Bars per category, each in its category color. */
 export function CategoryBars({ counts, height = 220, label, onBar, format }: { counts: Record<string, number | null>; height?: number; label: string; onBar?: (cat: string) => void; format?: (v: number) => string }) {
   const L = useLookups();
   return (
@@ -306,7 +304,7 @@ function ComparisonTable({ scope, done, employees, onEmployee, unit }: { scope: 
             <th className="num">Refreshes</th>
             <th className="num">Avg lead ({unit})</th>
             <th className="num">Avg complexity</th>
-            <th className="num" title="Sum of weighted complexity scores — a workload proxy, not labour hours">Complexity points*</th>
+            <th className="num" title="Sum of weighted complexity scores — a workload proxy, not labor hours">Complexity points*</th>
           </tr>
         </thead>
         <tbody>
@@ -357,7 +355,7 @@ function ComparisonTable({ scope, done, employees, onEmployee, unit }: { scope: 
           })}
         </tbody>
       </table>
-      <p className="muted small table-note">Listed in team order, not ranked. Read volume together with category mix and complexity — ten C5 proposals are not equivalent to ten C1 proposals. LTAs cover the whole year, whatever period is selected, and are credited to the owner. *Complexity points are a workload proxy, not a measure of labour hours or productivity.</p>
+      <p className="muted small table-note">Listed in team order, not ranked. Read volume together with category mix and complexity — ten C5 proposals are not equivalent to ten C1 proposals. LTAs cover the whole year, whatever period is selected, and are credited to the owner. *Complexity points are a workload proxy, not a measure of labor hours or productivity.</p>
     </div>
   );
 }

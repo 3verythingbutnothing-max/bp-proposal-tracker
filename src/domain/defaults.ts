@@ -1,9 +1,10 @@
+import { defaultLtaGoal } from './goals';
 import type { Category, ComplexityConfig, Employee, Settings, Tag, UpdateNote } from './types';
 
 /**
  * Default demonstration configuration. Everything here is editable in Configuration.
  * Employee, category, and tier palettes were checked with a categorical palette
- * validator (lightness band, chroma floor, colour-vision-deficiency separation).
+ * validator (lightness band, chroma floor, color-vision-deficiency separation).
  */
 
 export const DEFAULT_EMPLOYEES: Employee[] = [
@@ -12,7 +13,7 @@ export const DEFAULT_EMPLOYEES: Employee[] = [
   { id: 'emp-jay', fullName: 'Jay', displayName: 'Jay', initials: 'JA', color: '#28865C', active: true, order: 2 },
 ];
 
-/** Curated palette for employee colours (all pass the categorical checks on white). */
+/** Curated palette for employee colors (all pass the categorical checks on white). */
 export const EMPLOYEE_SWATCHES = [
   '#C83D48', '#3979C9', '#28865C', '#8A4FBF', '#C26A12', '#0E8A8A',
   '#B5407F', '#5560C8', '#6B7A1F', '#A0522D', '#2F6F9F', '#7A5C3E',
@@ -39,6 +40,12 @@ export const DEFAULT_CATEGORIES: Category[] = [
     rangeBomsApply: true, usesPlanningStart: false, leadTimeBaseline: 'kickoff',
     criteria: ['lineItems', 'commodity', 'supplier', 'obsolescence', 'otherEng'],
   },
+];
+
+/** Colors offered for proposal types; a new type gets the first one not in use. */
+export const CATEGORY_SWATCHES = [
+  '#0B8F86', '#B87A14', '#4E5FD0', '#A8479F', '#2F6F9F', '#B0482E',
+  '#4F7C3A', '#7A6A55', '#7B4FB0', '#C2497A', '#56708A', '#6B7A1F',
 ];
 
 const TAG_SPECS: [string, string][] = [
@@ -209,9 +216,23 @@ export const LTA_UPDATE_NOTE: UpdateNote = {
     '- Each LTA counts toward the yearly goal unless it is unchecked, for example one made by a buyer',
     '- A link or folder path shows where each agreement is saved; the agreement itself is not stored here',
     '- Expired and expiring-soon LTAs are flagged',
-    '- LTAs are a main metric in Analytics beside on-time delivery and first-pass accuracy, and part of the individual comparison',
-    '- A switch shows LTAs against the yearly goal of 15 or each person’s own goal',
-    '- Goals and the expiring-soon window can be changed in Configuration',
+    '- LTAs are a main metric on the Overview and in Analytics beside on-time delivery and first-pass accuracy',
+    '- The expiring-soon window can be changed in Configuration',
+  ].join('\n'),
+  author: '',
+};
+
+export const MODULAR_UPDATE_NOTE: UpdateNote = {
+  id: 'note-v0-3',
+  version: 'v0.3',
+  date: '2026-12-14',
+  title: 'Editable columns, proposal types and goals',
+  body: [
+    'The tracker can now be reshaped without code changes.',
+    '- Columns: rename, reorder, hide or add columns on every tracker, including LTAs, from the column heading or in Configuration',
+    '- Proposal types: add your own, reorder them, and archive the ones no longer used',
+    '- Goals: edit the yearly goals or add new ones, with a different target for any year',
+    '- LTAs are a team goal. Individual goals are off for now and can be turned on in Configuration under Goals',
   ].join('\n'),
   author: '',
 };
@@ -227,7 +248,8 @@ export const DEFAULT_SETTINGS: Settings = {
   simulatedUser: 'Demo User',
   density: 'comfortable',
   customColumns: [],
-  updateNotes: [LTA_UPDATE_NOTE, FIRST_UPDATE_NOTE],
+  updateNotes: [MODULAR_UPDATE_NOTE, LTA_UPDATE_NOTE, FIRST_UPDATE_NOTE],
+  goals: [defaultLtaGoal()],
   ltaGoal: 15,
   ltaExpiringDays: 90,
 };
@@ -249,7 +271,7 @@ export const CORRECTION_REASONS = [
   'Documentation incomplete',
 ];
 
-/** Semantic outcome colours (distinct from categorical palettes). */
+/** Semantic outcome colors (distinct from categorical palettes). */
 export const OUTCOME = {
   good: '#1F8A5B',
   bad: '#C8322F',
@@ -257,7 +279,7 @@ export const OUTCOME = {
   neutral: '#9AA3AE',
 };
 
-/** Lead-time statistic colours (single-hue sequence: light → dark). */
+/** Lead-time statistic colors (single-hue sequence: light → dark). */
 export const LEAD_STAT_COLORS = { min: '#9DB6D4', avg: '#4F78A8', max: '#1F3F66' };
 
 /** Shared credit (proposals with collaborators). Always shown with a label or table value. */

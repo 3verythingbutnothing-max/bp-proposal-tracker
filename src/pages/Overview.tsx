@@ -1,11 +1,13 @@
 import { useMemo, type ReactNode } from 'react';
 import { completedIn, fmtPct, makePeriod, onTimeStats, firstPassStats, type Row } from '../domain/analytics';
 import { addDays, diffDays, fmtDate, fmtDateTime, MONTHS_LONG, startOfWeek } from '../domain/dates';
+import { goalTarget } from '../domain/goals';
 import { goalLeft, goalProgress } from '../domain/lta';
-import { useLookups } from '../state/hooks';
+import { useLookups, useLtaGoal } from '../state/hooks';
 import { useData, useRows, useToday } from '../state/store';
 import { navigate, openProposal, openRecords } from '../state/ui';
 import { Donut, HBarStack, Legend } from '../ui/charts';
+import { GoalsPanel } from '../ui/Goals';
 import { IconAlert, IconChevronRight, IconRefresh } from '../ui/icons';
 import { Avatar, CategoryChip, TierBadge, cx } from '../ui/primitives';
 
@@ -16,7 +18,7 @@ export function Overview() {
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
   const agreements = useData((d) => d.agreements);
-  const ltaGoal = useData((d) => d.settings.ltaGoal);
+  const ltaGoal = goalTarget(useLtaGoal(), year);
   const ltas = goalProgress(agreements, year, ltaGoal, today).signed;
   const weekStart = startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);
@@ -62,6 +64,8 @@ export function Overview() {
         <Kpi label="First-pass accuracy" value={fmtPct(m.fpa.rate)} sub={`YTD · ${m.fpa.corrections} needed corrections`} onClick={() => navigate('analytics', { view: 'team', focus: 'fpa' })} />
         <Kpi label="LTAs" value={<>{ltas}<span className="kpi-of">/ {ltaGoal}</span></>} sub={`${year} goal · ${goalLeft(ltas, ltaGoal)}`} onClick={() => navigate('ltas')} />
       </section>
+
+      <GoalsPanel year={year} />
 
       <div className="grid-2-1">
         <section className="panel">

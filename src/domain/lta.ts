@@ -1,5 +1,5 @@
 import { addDays, diffDays, isValidISO } from './dates';
-import type { Agreement, Employee, ISODate, LtaPerson, LtaRole, Settings } from './types';
+import type { Agreement, Employee, ISODate, LtaPerson, LtaRole } from './types';
 
 /**
  * Long-term agreement (LTA) rules shared by the LTAs page, Analytics and the store.
@@ -99,16 +99,6 @@ export function goalProgress(list: Agreement[], year: number, goal: number, toda
 export function goalLeft(signed: number, goal: number): string {
   if (signed < goal) return `${goal - signed} to go`;
   return signed > goal ? `Goal met, ${signed - goal} over` : 'Goal met';
-}
-
-/** What each active teammate would need to make for the team to reach the yearly goal, rounded up. */
-export function evenShare(goal: number, employees: Employee[]): number {
-  return Math.max(1, Math.ceil(goal / Math.max(1, employees.filter((e) => e.active).length)));
-}
-
-/** A teammate's own yearly goal: the number set in Configuration, otherwise an even share. */
-export function personGoal(settings: Pick<Settings, 'ltaGoal' | 'ltaPersonGoals'>, employees: Employee[], employeeId: string): number {
-  return settings.ltaPersonGoals?.[employeeId] ?? evenShare(settings.ltaGoal, employees);
 }
 
 /** LTAs counted toward the goal in a year, per owner (by `personKey`). Adds up to the goal count. */

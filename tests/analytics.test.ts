@@ -10,14 +10,13 @@ import {
   type AnalyticsContext,
 } from '../src/domain/analytics';
 import { businessDaysBetween } from '../src/domain/dates';
-import { DEFAULT_CATEGORIES, DEFAULT_EMPLOYEES, DEFAULT_SETTINGS, defaultScoringConfig } from '../src/domain/defaults';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, defaultScoringConfig } from '../src/domain/defaults';
 import { emptyComplexity } from '../src/domain/scoring';
 import type { Proposal } from '../src/domain/types';
 
 const ctx: AnalyticsContext = {
   config: defaultScoringConfig('2026-01-01T00:00:00Z'),
   categories: DEFAULT_CATEGORIES,
-  employees: DEFAULT_EMPLOYEES,
   settings: DEFAULT_SETTINGS,
   today: '2026-11-20',
 };

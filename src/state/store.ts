@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { buildRows, type AnalyticsContext, type Row } from '../domain/analytics';
+import { buildProposalRows, type AnalyticsContext, type Row } from '../domain/analytics';
 import { fmtDate, todayISO } from '../domain/dates';
+import { EMPTY_LAYOUT, LTA_TRACKER } from '../domain/columns';
 import { DEFAULT_SETTINGS, REFRESH_TAG_ID, defaultScoringConfig } from '../domain/defaults';
+import { goalTarget, LTA_GOAL_ID } from '../domain/goals';
 import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
 import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
@@ -14,10 +16,12 @@ import type {
   Category,
   CategoryId,
   ChecklistItem,
+  ColumnLayout,
   ComplexityConfig,
   DeliveryException,
   Employee,
   FirstPass,
+  Goal,
   ISODate,
   Note,
   Proposal,
@@ -30,6 +34,7 @@ import type {
   UntrackedField,
   UpdateNote,
 } from '../domain/types';
+import { CRITERION_IDS } from '../domain/types';
 import { generateSeed, SCHEMA_VERSION } from '../data/seed';
 import { seedAgreements } from '../data/seedAgreements';
 import { parsePartNumbers, people, personKey, roleOf } from '../domain/lta';
@@ -153,6 +158,7 @@ class Store {
    */
   private undoStack: UndoEntry[] = [];
   private rowsCache: { key: unknown[]; rows: Row[] } | null = null;
+  private proposalRows: { key: unknown[]; map: WeakMap<Proposal, Row[]> } | null = null;
 
   getState = () => this.state;
   subscribe = (l: Listener) => {
@@ -302,15 +308,33 @@ class Store {
     return last.label;
   }
 
-  /** Rows (proposal + derived analytics fields), memoised on the inputs that affect them. */
+  /**
+   * Rows (proposal + derived analytics fields), memoized on the inputs that affect them. Rows of
+   * proposals that didn't change are reused, so an edit only re-renders what it touched, and goals,
+   * column layouts and other settings never rebuild rows.
+   */
   rows(today: ISODate): Row[] {
     const d = this.state.data;
-    const key = [d.proposals, d.scoringVersions, d.categories, d.settings, d.employees, today];
-    if (this.rowsCache && this.rowsCache.key.every((k, i) => k === key[i])) return this.rowsCache.rows;
-    const ctx: AnalyticsContext = { config: this.activeConfig, categories: d.categories, employees: d.employees, settings: d.settings, today };
-    const rows = buildRows(d.proposals, ctx);
-    this.rowsCache = { key, rows };
-    return rows;
+    const { leadTimeUnit, holidays, exceptionsAdjustOnTime } = d.settings;
+    const same = (a: unknown[], b: unknown[]) => a.every((k, i) => k === b[i]);
+    const key = [d.proposals, d.scoringVersions, d.categories, leadTimeUnit, holidays, exceptionsAdjustOnTime, today];
+    if (this.rowsCache && same(this.rowsCache.key, key)) return this.rowsCache.rows;
+    // Only the calculation settings of a proposal type matter here, not its name, color or columns.
+    const rules = JSON.stringify(d.categories.map((c) => [c.id, c.rangeBomsApply, c.leadTimeBaseline, c.criteria]));
+    const ctxKey = [d.scoringVersions, rules, leadTimeUnit, JSON.stringify(holidays), exceptionsAdjustOnTime, today];
+    if (!this.proposalRows || !same(this.proposalRows.key, ctxKey)) this.proposalRows = { key: ctxKey, map: new WeakMap() };
+    const { map } = this.proposalRows;
+    const ctx: AnalyticsContext = { config: this.activeConfig, categories: d.categories, settings: d.settings, today };
+    const cats = new Map(d.categories.map((c) => [c.id, c]));
+    const rows = d.proposals.flatMap((p) => {
+      let own = map.get(p);
+      if (!own) map.set(p, (own = buildProposalRows(p, ctx, cats.get(p.category))));
+      return own;
+    });
+    const last = this.rowsCache?.rows;
+    const unchanged = last && last.length === rows.length && rows.every((r, i) => r === last[i]);
+    this.rowsCache = { key, rows: unchanged ? last : rows };
+    return this.rowsCache.rows;
   }
 
   /* ───────────── helpers ───────────── */
@@ -552,7 +576,7 @@ class Store {
       completedDate: date,
       completedBy: prev.assigneeId,
       complexitySnapshot: snapshotFrom(result, now()),
-      activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})${result.complete ? ` — complexity finalised under scoring v${this.activeConfig.version}` : ''}`)],
+      activity: [...prev.activity, this.act('completed', `Marked complete (${fmtDate(date, true)})${result.complete ? ` — complexity finalized under scoring v${this.activeConfig.version}` : ''}`)],
       updatedAt: now(),
     };
     this.commit(this.renumberBoth(this.mapProposals((p) => (p.id === id ? next : p)), this.state.data.tasks), { undo: `Complete ${prev.bpNumber}` });
@@ -868,8 +892,110 @@ class Store {
     this.commit({ categories: this.state.data.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
   }
 
+  /** Add a proposal type. `copyFrom` starts it with another type's rules, columns and custom columns. */
+  addCategory(input: { name: string; color: string; copyFrom?: string }): string {
+    const { categories, settings } = this.state.data;
+    const base = this.category(input.copyFrom ?? '');
+    const cat: Category = {
+      id: uid('cat'),
+      name: input.name.trim(),
+      color: input.color,
+      order: categories.length ? Math.max(...categories.map((c) => c.order)) + 1 : 0,
+      rangeBomsApply: base?.rangeBomsApply ?? false,
+      usesPlanningStart: base?.usesPlanningStart ?? false,
+      leadTimeBaseline: base?.leadTimeBaseline ?? 'kickoff',
+      criteria: [...(base?.criteria ?? CRITERION_IDS)],
+      ...(base?.columns && { columns: structuredClone(base.columns) }),
+    };
+    const customColumns = settings.customColumns.map((c) => (base && c.categories.includes(base.id) ? { ...c, categories: [...c.categories, cat.id] } : c));
+    const shared = customColumns.some((c, i) => c !== settings.customColumns[i]);
+    this.commit({ categories: [...categories, cat], ...(shared && { settings: { ...settings, customColumns } }) });
+    return cat.id;
+  }
+
+  /** Remove a proposal type that no proposal uses. Returns it for Undo, or null if it is in use. */
+  removeCategory(id: string): Category | null {
+    const { categories, proposals } = this.state.data;
+    const gone = this.category(id);
+    const others = categories.filter((c) => c.id !== id);
+    if (!gone || proposals.some((p) => p.category === id) || !others.some((c) => !c.archived)) return null;
+    this.commit({ categories: others });
+    return gone;
+  }
+
+  restoreCategory(cat: Category) {
+    if (!this.category(cat.id)) this.commit({ categories: [...this.state.data.categories, cat] });
+  }
+
+  /** Archived types keep their records but are not offered for new ones. At least one type stays in use. */
+  archiveCategory(id: string, archived: boolean): boolean {
+    if (archived && !this.state.data.categories.some((c) => c.id !== id && !c.archived)) return false;
+    this.updateCategory(id, { archived });
+    return true;
+  }
+
+  reorderCategories(ids: string[]) {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    this.commit({ categories: this.state.data.categories.map((c) => (pos.has(c.id) && pos.get(c.id) !== c.order ? { ...c, order: pos.get(c.id)! } : c)) });
+  }
+
   updateSettings(patch: Partial<Settings>) {
     this.commit({ settings: { ...this.state.data.settings, ...patch } });
+  }
+
+  /* ───────────── tracker columns ───────────── */
+
+  columnLayout(tracker: string): ColumnLayout {
+    return (tracker === LTA_TRACKER ? this.state.data.settings.ltaColumns : this.category(tracker)?.columns) ?? EMPTY_LAYOUT;
+  }
+
+  setColumnLayout(tracker: string, layout: ColumnLayout) {
+    if (tracker === LTA_TRACKER) this.updateSettings({ ltaColumns: layout });
+    else this.updateCategory(tracker, { columns: layout });
+  }
+
+  /* ───────────── goals ───────────── */
+
+  get goals(): Goal[] {
+    return this.state.data.settings.goals;
+  }
+
+  private setGoals(goals: Goal[]) {
+    const lta = goals.find((g) => g.id === LTA_GOAL_ID);
+    this.updateSettings({ goals, ...(lta && { ltaGoal: goalTarget(lta, Number(todayISO().slice(0, 4))) }) });
+  }
+
+  /** Add (no id) or replace a goal. Returns its id. */
+  saveGoal(goal: Omit<Goal, 'id'> & { id?: string }): string {
+    const id = goal.id ?? uid('goal');
+    const rec: Goal = { ...goal, id, name: goal.name.trim() };
+    this.setGoals(this.goals.some((g) => g.id === id) ? this.goals.map((g) => (g.id === id ? rec : g)) : [...this.goals, rec]);
+    return id;
+  }
+
+  /** The LTA goal is built in, so it can be changed but not removed. */
+  removeGoal(id: string): { goal: Goal; index: number } | null {
+    const index = this.goals.findIndex((g) => g.id === id);
+    if (index < 0 || id === LTA_GOAL_ID) return null;
+    const goal = this.goals[index];
+    this.setGoals(this.goals.filter((g) => g.id !== id));
+    return { goal, index };
+  }
+
+  restoreGoal(goal: Goal, index: number) {
+    if (this.goals.some((g) => g.id === goal.id)) return;
+    const list = [...this.goals];
+    list.splice(Math.min(index, list.length), 0, goal);
+    this.setGoals(list);
+  }
+
+  moveGoal(id: string, dir: -1 | 1) {
+    const list = [...this.goals];
+    const i = list.findIndex((g) => g.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    this.setGoals(list);
   }
 
   /* ───────────── About page: update notes ───────────── */
@@ -904,8 +1030,6 @@ class Store {
     if (!this.updateNotes.some((n) => n.id === note.id)) this.updateSettings({ updateNotes: [note, ...this.updateNotes] });
   }
 
-  /* ───────────── custom columns ───────────── */
-
   /* ───────────── long-term agreements ───────────── */
 
   get agreements(): Agreement[] {
@@ -921,6 +1045,7 @@ class Store {
     const clean = (p: LtaPerson): LtaPerson => ({ employeeId: p.employeeId, name: p.name.trim(), ...(!p.employeeId && p.role && { role: p.role }) });
     const collaborators = input.collaborators.map(clean).filter((p) => p.name && !seen.has(personKey(p)) && seen.add(personKey(p)));
     const at = now();
+    const custom = Object.fromEntries(Object.entries(input.custom ?? prev?.custom ?? {}).filter(([, v]) => v != null && v !== ''));
     const rec: Agreement = {
       id: prev?.id ?? uid('lta'),
       supplier: input.supplier.trim(),
@@ -932,6 +1057,7 @@ class Store {
       expiresDate: input.expiresDate || null,
       fileRef: input.fileRef.trim(),
       notes: input.notes.trim(),
+      ...(Object.keys(custom).length > 0 && { custom }),
       createdAt: prev?.createdAt ?? at,
       updatedAt: at,
       createdBy: prev?.createdBy ?? this.actor(),
@@ -964,6 +1090,8 @@ class Store {
     const back = list.filter((a) => !have.has(a.id));
     if (back.length) this.commit({ agreements: [...this.state.data.agreements, ...back] });
   }
+
+  /* ───────────── custom columns ───────────── */
 
   get customColumns(): CustomColumn[] {
     return this.state.data.settings.customColumns;
@@ -1008,15 +1136,6 @@ class Store {
     if (this.customColumns.some((c) => c.id === column.id)) return;
     const list = [...this.customColumns];
     list.splice(Math.min(index, list.length), 0, column);
-    this.updateSettings({ customColumns: list });
-  }
-
-  moveCustomColumn(id: string, dir: -1 | 1) {
-    const list = [...this.customColumns];
-    const i = list.findIndex((c) => c.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
     this.updateSettings({ customColumns: list });
   }
 

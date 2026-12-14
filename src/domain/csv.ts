@@ -1,4 +1,4 @@
-/** RFC 4180 CSV parsing/serialisation. Exports include a UTF-8 BOM so Excel opens them cleanly. */
+/** RFC 4180 CSV parsing/serialization. Exports include a UTF-8 BOM so Excel opens them cleanly. */
 
 export function parseCSV(text: string): string[][] {
   const src = text.replace(/^﻿/, '');
@@ -51,7 +51,7 @@ function sniffDelimiter(src: string): string {
 export function toCSV(rows: (string | number | null | undefined)[][]): string {
   const esc = (v: string | number | null | undefined) => {
     const s = v == null ? '' : String(v);
-    // Neutralise spreadsheet formula injection for text cells.
+    // Neutralize spreadsheet formula injection for text cells.
     const safe = /^[=+\-@]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
     return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };

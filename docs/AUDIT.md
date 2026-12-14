@@ -39,7 +39,7 @@ No other DRS dashboards, proposal databases or shared design-system packages wer
 - Refresh designation and refresh-to-original linkage
 - Planning Start Date and category-specific lead-time baselines
 - Individual and team analytics: category mix, contribution, lead-time min/avg/max, YTD trends
-- Configurable employee colours used consistently across charts
+- Configurable employee colors used consistently across charts
 
 ## 4. Integration opportunities (recommended, not implemented)
 
@@ -62,10 +62,10 @@ A standalone, statically hosted single-page app for Phase One (as built), with e
 
 - Do not key on B&P number: the tracker stores refreshes as separate records sharing a B&P. A unique constraint on `number` (as in both existing schemas) would need relaxing or a revision column.
 - Complexity snapshots must keep their `configVersion` so historical tiers stay reproducible after a migration.
-- Employee colour and display name are presentation preferences. Store them on the user or profile record, not on proposals.
+- Employee color and display name are presentation preferences. Store them on the user or profile record, not on proposals.
 - Migrating Excel history should go through the tracker's import validation: duplicate detection, refresh confirmation, and treating missing values as missing rather than zero.
 
 ## Limitations of this audit
 
 - Only repositories visible to this GitHub account were inspected. Any DRS Hub or Proposal Hub hosted elsewhere (corporate GitHub, Azure DevOps, SharePoint) was not reachable.
-- The established Excel complexity formula could not be inspected, so the brief's provisional normalised methodology is implemented (see the README).
+- The established Excel complexity formula could not be inspected, so the brief's provisional normalized methodology is implemented (see the README).

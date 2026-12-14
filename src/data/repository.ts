@@ -3,7 +3,7 @@ import type { AppData } from '../domain/types';
 /**
  * Data access interface. UI components never touch browser storage directly; the store talks
  * to a `DataRepository`. Phase One ships `IndexedDbRepository` (browser-local, single user).
- * A future centralised backend (e.g. an approved SQL Server / Dataverse API) implements the
+ * A future centralized backend (e.g. an approved SQL Server / Dataverse API) implements the
  * same interface — see docs/ARCHITECTURE.md.
  */
 export interface DataRepository {

@@ -269,7 +269,7 @@ export function BarChart({
   const top = ticks[ticks.length - 1];
   const y = (v: number) => h - (v / top) * h;
   const band = categories.length ? w / categories.length : 0;
-  // Shrink x labels when the longest word cannot fit its band, so neighbours never overlap.
+  // Shrink x labels when the longest word cannot fit its band, so neighbors never overlap.
   const longestWord = Math.max(1, ...categories.flatMap((c) => c.label.split(' ').map((x) => x.length)));
   const labelScale = band > 0 ? Math.max(0.72, Math.min(1, (band - 6) / (longestWord * 7.6))) : 1;
   const barW = mode === 'stacked' ? Math.min(44, band * 0.5) : Math.min(24, (band * 0.72) / Math.max(1, series.length) - 2);

@@ -26,7 +26,7 @@ describe('CSV', () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(parseCSV(csv)).toEqual([['a', 'b'], ['x, "y"', 'line1\nline2']]);
   });
-  it('neutralises formula injection in exported text', () => {
+  it('neutralizes formula injection in exported text', () => {
     expect(toCSV([['=HYPERLINK("x")']])).toContain(`'=HYPERLINK`);
   });
   it('detects tab-separated files', () => {

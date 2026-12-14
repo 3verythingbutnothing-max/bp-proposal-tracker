@@ -134,7 +134,7 @@ export function FirstPassDonut({ s, rows, title, size = 210 }: { s: Summary; row
   );
 }
 
-/** `rest` colours the remainder: red for a miss rate, neutral for progress toward a goal. */
+/** `rest` colors the remainder: red for a miss rate, neutral for progress toward a goal. */
 export function MiniDonut({ value, color = OUTCOME.good, size = 44, rest = OUTCOME.bad }: { value: number | null; color?: string; size?: number; rest?: string }) {
   const r = size / 2 - 4;
   const C = 2 * Math.PI * r;

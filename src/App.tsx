@@ -1,3 +1,4 @@
+import { TooltipLayer } from './ui/Tooltip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtDate } from './domain/dates';
 import { useLookups } from './state/hooks';
@@ -93,6 +94,7 @@ export function App() {
       <BottomNav page={page} />
       {ready && <GlobalLayers />}
       <Toasts />
+      <TooltipLayer />
     </div>
   );
 }
