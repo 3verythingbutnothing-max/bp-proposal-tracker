@@ -36,7 +36,9 @@ export class FakeServer {
     this.tell({ t: 'ops', rev: this.rev, from, ops });
     return this.rev;
   }
-  tell(msg: object) {
+  tell(msg: { t: string; rev: number; from: string; ops?: RemoteOp[] }) {
+    // Like the real server, a large save only tells everyone to download again.
+    if (msg.ops && JSON.stringify(msg).length > 512 * 1024) msg = { t: 'reload', rev: msg.rev, from: msg.from };
     for (const s of this.sockets) s.deliver(JSON.stringify(msg));
   }
   gate(path: string) {
@@ -62,7 +64,7 @@ export class FakeServer {
       await this.gates.get(path);
       if (this.down) throw new TypeError('network');
       const ops = body.ops as RemoteOp[];
-      if (ops.some(this.refuse)) return reply(400, { error: 'bad' });
+      if (!ops.length || ops.length > 1000 || ops.some(this.refuse)) return reply(400, { error: 'bad' });
       this.received.push(...ops);
       const rev = this.store(ops, body.clientId);
       await this.gates.get('reply');

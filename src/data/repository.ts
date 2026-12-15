@@ -1,3 +1,4 @@
+import { mergeRecord, same } from '../domain/merge';
 import type { AppData } from '../domain/types';
 
 /**
@@ -15,7 +16,7 @@ export interface DataRepository {
   /** Live repositories: receive other users' changes and connection status. */
   listen?(h: LiveHandlers): void;
   status?(): LiveStatus;
-  /** Replace the whole shared dataset (reset demo, restore backup). Fails, changing nothing, when the server can't be reached. */
+  /** Replace the whole dataset (reset demo, restore backup). Fails, changing nothing, when a shared workspace can't be reached. */
   replace?(data: AppData): Promise<void>;
 }
 
@@ -67,6 +68,14 @@ const KEYED: Record<string, string> = {
   scoringVersions: 'version',
 };
 
+const storeOf = (c: Collection) => (c in KEYED ? c : 'kv');
+
+/** The records of a collection by key. Settings and meta are one record each, kept under their own name. */
+function recordsOf(data: AppData, c: Collection): Map<IDBValidKey, unknown> {
+  if (!(c in KEYED)) return new Map(data[c] == null ? [] : [[c, data[c]]]);
+  return new Map(((data[c] ?? []) as unknown as Record<string, IDBValidKey>[]).map((x) => [x[KEYED[c]], x]));
+}
+
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -86,6 +95,8 @@ export class IndexedDbRepository implements LocalRepository {
   readonly kind = 'indexeddb' as const;
   readonly label = 'This browser (IndexedDB)';
   private dbp: Promise<IDBDatabase> | null = null;
+  /** What this tab last read or wrote, by collection and record. Records never change in place, so comparing objects finds the edits. */
+  private known = new Map<Collection, Map<IDBValidKey, unknown>>();
 
   constructor(private factory: IDBFactory = globalThis.indexedDB) {}
 
@@ -122,24 +133,66 @@ export class IndexedDbRepository implements LocalRepository {
       req(tx.objectStore('kv').get('settings')),
       req(tx.objectStore('kv').get('meta')),
     ]);
+    this.known.clear();
     if (!meta || !settings || !proposals) return null;
-    return { employees, categories, tags, proposals, tasks, agreements, scoringVersions, settings, meta } as AppData;
+    const data = { employees, categories, tags, proposals, tasks, agreements, scoringVersions, settings, meta } as AppData;
+    for (const c of COLLECTIONS) this.known.set(c, recordsOf(data, c));
+    return data;
   }
 
+  /**
+   * Writes only the records that changed, combined with what another tab of this browser may have
+   * saved to them, so an edit stays quick with thousands of proposals and tabs don't undo each other.
+   */
   async save(data: AppData, changed: ReadonlySet<Collection>): Promise<void> {
     const db = await this.db();
-    const names = [...changed].map((c) => (c in KEYED ? c : 'kv'));
-    const tx = db.transaction([...new Set(names)], 'readwrite');
+    const tx = db.transaction([...new Set([...changed].map(storeOf))], 'readwrite');
     for (const c of changed) {
-      if (c in KEYED) {
-        const store = tx.objectStore(c);
-        store.clear();
-        for (const item of data[c] as unknown as object[]) store.put(item);
-      } else {
-        tx.objectStore('kv').put(data[c], c);
+      const now = recordsOf(data, c);
+      const was = this.known.get(c);
+      this.known.set(c, now);
+      const store = tx.objectStore(storeOf(c));
+      const write = (key: IDBValidKey, v: unknown) => (v == null ? store.delete(key) : c in KEYED ? store.put(v) : store.put(v, key));
+      if (!was) {
+        if (c in KEYED) store.clear();
+        for (const [key, v] of now) write(key, v);
+        continue;
+      }
+      for (const key of new Set([...was.keys(), ...now.keys()])) {
+        const [before, mine] = [was.get(key) ?? null, now.get(key) ?? null];
+        if (before === mine) continue;
+        const stored = store.get(key);
+        stored.onsuccess = () => {
+          const theirs = stored.result ?? null;
+          const next = theirs == null ? mine : mergeRecord(before, mine, theirs);
+          if (!same(next, theirs)) write(key, next);
+        };
       }
     }
-    await done(tx);
+    await this.finish(tx, changed);
+  }
+
+  async replace(data: AppData): Promise<void> {
+    const db = await this.db();
+    const tx = db.transaction([...Object.keys(KEYED), 'kv'], 'readwrite');
+    for (const c of COLLECTIONS) {
+      const store = tx.objectStore(storeOf(c));
+      const now = recordsOf(data, c);
+      this.known.set(c, now);
+      if (c in KEYED) store.clear();
+      for (const [key, v] of now) c in KEYED ? store.put(v) : store.put(v, key);
+    }
+    await this.finish(tx, COLLECTIONS);
+  }
+
+  /** After a failed write we no longer know what is stored, so the next save writes those collections in full. */
+  private async finish(tx: IDBTransaction, collections: Iterable<Collection>) {
+    try {
+      await done(tx);
+    } catch (e) {
+      for (const c of collections) this.known.delete(c);
+      throw e;
+    }
   }
 
   async saveUnsent(tab: string, ops: UnsentOp[], taken: string[] = []): Promise<void> {
@@ -164,6 +217,7 @@ export class IndexedDbRepository implements LocalRepository {
   async clear(): Promise<void> {
     const db = await this.db();
     const tx = db.transaction([...Object.keys(KEYED), 'kv'], 'readwrite');
+    this.known.clear();
     for (const name of [...Object.keys(KEYED), 'kv']) tx.objectStore(name).clear();
     await done(tx);
   }

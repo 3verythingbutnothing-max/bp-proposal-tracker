@@ -1,7 +1,8 @@
 import { todayISO } from '../domain/dates';
-import { mergeRecord, same } from '../domain/merge';
+import { same } from '../domain/merge';
 import { adoptOldGoal, normalizeAgreement, normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
-import type { Agreement, AppData, Proposal, Settings } from '../domain/types';
+import { mergeScored } from '../domain/scoring';
+import type { Agreement, AppData, Category, ComplexityConfig, Proposal, Settings } from '../domain/types';
 import type { Collection, DataRepository, LiveHandlers, LiveStatus, LocalRepository, RemoteOp, UnsentOp } from './repository';
 
 /**
@@ -33,6 +34,8 @@ const KEYED: Partial<Record<Collection, string>> = {
 };
 const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
 const BATCH = 400;
+/** The server asks everyone to download again instead of passing on a larger save, so bigger ones are split. */
+const BATCH_CHARS = 400 * 1024;
 
 const LOCK = 'bp-tracker-tab:';
 
@@ -88,11 +91,11 @@ export class SyncRepository implements DataRepository {
   private agreed = new Map<string, unknown>();
   /** Every record as the server has it stored. */
   private stored = new Map<string, unknown>();
-  /** Newest server revision applied here, and the one the last full download had. */
+  /** Newest server revision applied here, and the one the first full download had. */
   private rev = 0;
   private stateRev = 0;
-  /** Earlier agreed versions of records changed since that download, and when the current one began. */
-  private past = new Map<string, { from: number; v: unknown }[]>();
+  /** Earlier agreed versions of records, the revisions they were current in, and when the current one began. */
+  private past = new Map<string, { from: number; to: number; v: unknown }[]>();
   private since = new Map<string, number>();
   /** Records whose history we don't have in full, until a save settles them. */
   private unsure = new Set<string>();
@@ -101,6 +104,8 @@ export class SyncRepository implements DataRepository {
   private outbox = new Set<string>();
   /** Records sent and not yet back on the live connection. `ok`: the server has confirmed it. */
   private inflight = new Map<string, { op: Sent; ok: boolean }>();
+  /** Saves that got no answer, which the server may have stored anyway. */
+  private unanswered = new Map<string, unknown>();
   private hasUnsent = false;
 
   private handlers: LiveHandlers | null = null;
@@ -156,15 +161,38 @@ export class SyncRepository implements DataRepository {
   }
 
   private settle(records: Map<string, unknown>, rev: number) {
+    if (!this.rev || rev < this.rev) {
+      this.stateRev = rev;
+      this.past.clear();
+      this.since.clear();
+    } else {
+      // Keep the versions from before this download: a save based on one may still be on its way.
+      for (const key of new Set([...this.agreed.keys(), ...records.keys()])) {
+        const before = this.agreed.get(key) ?? null;
+        if (same(before, records.get(key) ?? null)) continue;
+        this.remember(key, before, this.rev);
+        this.since.set(key, rev);
+      }
+    }
     this.stored = records;
     this.agreed = new Map(records);
-    this.rev = this.stateRev = rev;
-    this.past.clear();
-    this.since.clear();
+    this.rev = rev;
     this.unsure.clear();
     this.inflight.clear();
+    this.unanswered.clear();
     for (const t of this.repairs.values()) clearTimeout(t);
     this.repairs.clear();
+  }
+
+  private remember(key: string, v: unknown, to: number) {
+    const from = this.since.get(key) ?? this.stateRev;
+    this.past.set(key, [...(this.past.get(key) ?? []), { from, to, v }].slice(-HISTORY));
+  }
+
+  /** Combine two versions of a record (see mergeScored for what proposals need on top). */
+  private merge(key: string, base: unknown, ours: unknown, theirs: unknown): unknown {
+    const of = (prefix: string) => [...this.agreed].filter(([k, v]) => v && k.startsWith(prefix)).map(([, v]) => v);
+    return mergeScored(base, ours, theirs, key.startsWith('proposals:') && (() => ({ versions: of('scoringVersions:') as ComplexityConfig[], categories: of('categories:') as Category[] })));
   }
 
   /** Note what changed in these collections since the store last saved. */
@@ -207,7 +235,7 @@ export class SyncRepository implements DataRepository {
 
   /** The agreed version of a record at an earlier revision, or undefined if it isn't known here. */
   private versionAt(key: string, rev: number): unknown {
-    return this.past.get(key)?.findLast((p) => p.from <= rev)?.v;
+    return this.past.get(key)?.findLast((p) => p.from <= rev && rev <= p.to)?.v;
   }
 
   /** The next save in the server's order, from anyone. */
@@ -239,10 +267,12 @@ export class SyncRepository implements DataRepository {
         // Its author hadn't seen the version it replaced: apply only what the author changed.
         const base = this.versionAt(key, raw.b);
         if (base === undefined) this.unsure.add(key);
-        else next = mergeRecord(base, v, before);
+        else next = this.merge(key, base, v, before);
       } else this.unsure.delete(key);
 
-      this.past.set(key, [...(this.past.get(key) ?? []), { from: began, v: before }].slice(-HISTORY));
+      // Our own save coming back: what we did since then, an undo for example, started from that save.
+      const sent = own ? this.inflight.get(key) : undefined;
+      this.remember(key, before, rev - 1);
       this.since.set(key, rev);
       this.agreed.set(key, next);
       this.stored.set(key, v);
@@ -252,7 +282,7 @@ export class SyncRepository implements DataRepository {
         else this.repairLater(key);
       }
       const mine = this.mine(key);
-      const merged = mergeRecord(before, mine, next);
+      const merged = this.merge(key, sent ? sent.op.v : before, mine, next);
       if (!same(merged, next)) this.outbox.add(key);
       if (!same(merged, mine)) out.push(this.show(key, merged));
     }
@@ -271,7 +301,7 @@ export class SyncRepository implements DataRepository {
       if (same(agreed, stored)) return;
       if (this.unsure.delete(key)) {
         // We can't be certain of our version, so take the server's.
-        const merged = mergeRecord(agreed, this.mine(key), stored);
+        const merged = this.merge(key, agreed, this.mine(key), stored);
         this.agreed.set(key, stored);
         if (!same(merged, this.mine(key))) this.deliver([this.show(key, merged)]);
         return;
@@ -290,8 +320,8 @@ export class SyncRepository implements DataRepository {
     for (const key of new Set([...this.seen.keys(), ...this.outbox, ...this.inflight.keys(), ...next.keys()])) {
       const mine = this.mine(key);
       const theirs = records.get(key) ?? null;
-      const base = this.basis(key);
-      const v = same(mine, base) ? theirs : mergeRecord(base, mine, theirs);
+      const base = this.unanswered.has(key) && same(this.unanswered.get(key), theirs) ? theirs : this.basis(key);
+      const v = same(mine, base) ? theirs : this.merge(key, base, mine, theirs);
       if (!same(v, theirs)) unsent.push(key);
       if (!same(v, mine)) this.show(key, v);
     }
@@ -348,7 +378,7 @@ export class SyncRepository implements DataRepository {
     const { tabs, ops } = await this.cache.loadUnsent((tab) => tab === this.clientId || open.has(LOCK + tab));
     for (const { base, ...op } of ops) {
       const key = keyOf(op);
-      if (this.outbox.has(key)) this.show(key, mergeRecord(base, op.v ?? null, this.mine(key)));
+      if (this.outbox.has(key)) this.show(key, this.merge(key, base, op.v ?? null, this.mine(key)));
       else {
         this.stored.set(key, base);
         this.show(key, op.v);
@@ -416,7 +446,8 @@ export class SyncRepository implements DataRepository {
 
   private send(): Promise<void> {
     if (this.sending) return this.sending;
-    if (!this.outbox.size || this.held || this.live === 'offline') return Promise.resolve();
+    // Only while connected: after a gap, what others did meanwhile has to be downloaded first.
+    if (!this.outbox.size || this.held || this.live !== 'live') return Promise.resolve();
     this.sending = this.drain().finally(() => {
       this.sending = null;
     });
@@ -427,6 +458,8 @@ export class SyncRepository implements DataRepository {
     let size = BATCH;
     while (!this.held) {
       const batch: { key: string; op: Sent }[] = [];
+      const parts: string[] = [];
+      let chars = 0;
       for (const key of [...this.outbox]) {
         if (batch.length === size) break;
         // One save of a record at a time: the next waits until this one is back.
@@ -437,6 +470,13 @@ export class SyncRepository implements DataRepository {
         if (same(v, stored) && same(this.agreed.get(key) ?? null, stored)) continue;
         const i = key.indexOf(':');
         const op: Sent = { c: key.slice(0, i) as Collection, id: key.slice(i + 1), v, b: this.rev };
+        const text = JSON.stringify(op);
+        if (batch.length && chars + text.length > BATCH_CHARS) {
+          this.outbox.add(key);
+          break;
+        }
+        chars += text.length;
+        parts.push(text);
         batch.push({ key, op });
         this.inflight.set(key, { op, ok: false });
       }
@@ -444,7 +484,7 @@ export class SyncRepository implements DataRepository {
         this.keepUnsent();
         return;
       }
-      const { status } = await this.http('/api/ops', { method: 'POST', body: JSON.stringify({ clientId: this.clientId, ops: batch.map((x) => x.op) }) }, 15000).catch(() => ({ status: 0 }));
+      const { status } = await this.http('/api/ops', { method: 'POST', body: `{"clientId":${JSON.stringify(this.clientId)},"ops":[${parts.join(',')}]}` }, 15000).catch(() => ({ status: 0 }));
       const waiting = batch.filter(({ key, op }) => this.inflight.get(key)?.op === op);
       if (status === 200) {
         for (const { key } of waiting) this.inflight.get(key)!.ok = true;
@@ -452,7 +492,10 @@ export class SyncRepository implements DataRepository {
         if (waiting.length) this.expect(waiting);
         continue;
       }
-      for (const { key } of waiting) this.inflight.delete(key);
+      for (const { key, op } of waiting) {
+        this.inflight.delete(key);
+        if (!status) this.unanswered.set(key, op.v);
+      }
       const refused = status === 400 || status === 413;
       if (refused && batch.length === 1) {
         // The server will never take this record (for example it is too large). Go back to the shared version.

@@ -562,6 +562,10 @@ button.legend-btn:hover { background: var(--surface-2); }
 .card-slot { display: flex; flex-direction: column; gap: 8px; }
 .drop-line { height: 3px; border-radius: 3px; background: var(--emp); margin: -1px 2px; animation: grow-x var(--t) var(--ease); }
 @keyframes grow-x { from { transform: scaleX(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 20px; text-align: center; color: var(--muted); }
+.empty-title { font-size: var(--fs-lg); font-weight: 650; color: var(--ink); }
+.empty-body { max-width: 46ch; line-height: 1.5; text-wrap: pretty; }
+.empty > .btn { margin-top: 10px; }
 .bucket-empty { color: var(--muted); font-size: var(--fs-sm); text-align: center; padding: 18px 8px; }
 .card {
   background: var(--surface); border-radius: 9px; padding: 12px 14px 12px 12px; border: 1px solid #e1e4e9; box-shadow: 0 1px 2px rgba(20, 23, 28, 0.04);

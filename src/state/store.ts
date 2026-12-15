@@ -5,8 +5,8 @@ import { EMPTY_LAYOUT, LTA_TRACKER } from '../domain/columns';
 import { DEFAULT_SETTINGS, REFRESH_TAG_ID, defaultScoringConfig } from '../domain/defaults';
 import { goalTarget, LTA_GOAL_ID } from '../domain/goals';
 import { merge3, revertChange, same } from '../domain/merge';
-import { normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
-import { computeComplexity, emptyComplexity, snapshotFrom, validateScoringConfig } from '../domain/scoring';
+import { normalizeAgreement, normalizeData, normalizeProposal, normalizeSettings } from '../domain/normalize';
+import { computeComplexity, emptyComplexity, mergeScored, snapshotFrom, validateScoringConfig } from '../domain/scoring';
 import type {
   ActionTask,
   Agreement,
@@ -67,6 +67,12 @@ interface StoreState {
 
 const ALL_COLLECTIONS: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
 
+/** Collaborators never include the person already credited: whoever completed it, or the current owner. */
+function dropOwner(p: Proposal): Proposal {
+  const owner = (p.status === 'completed' && p.completedBy) || p.assigneeId;
+  return p.collaboratorIds.includes(owner) ? { ...p, collaboratorIds: p.collaboratorIds.filter((x) => x !== owner) } : p;
+}
+
 /** The person using this browser. Stored per device so shared settings never overwrite it. */
 const USER_KEY = 'bp-tracker:user';
 export function getLocalUser(): string {
@@ -108,6 +114,7 @@ function customSummary(col: CustomColumn, v: CustomValue): string {
   return `${col.name} set to ${v}`;
 }
 
+type AgreementInput = Omit<Agreement, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'source'>;
 type BoardItem = { kind: 'proposal'; item: Proposal } | { kind: 'task'; item: ActionTask };
 /** A record before and after an action; null when it didn't exist. */
 type Change<T> = { before: T | null; after: T | null };
@@ -127,12 +134,12 @@ function diffById<T extends { id: string }>(prev: T[], next: T[]): Map<string, C
 }
 
 /** Take changes back, keeping anything done to the same records since. Same array when nothing is left to undo. */
-function revertById<T extends { id: string }>(current: T[], changes: Map<string, Change<T>>): T[] {
+function revertById<T extends { id: string }>(current: T[], changes: Map<string, Change<T>>, merge?: (base: T | null, ours: T | null, theirs: T | null) => T | null): T[] {
   const byId = new Map(current.map((x) => [x.id, x]));
   let changed = false;
   for (const [id, { before, after }] of changes) {
     const now = byId.get(id) ?? null;
-    const next = revertChange(before, after, now);
+    const next = revertChange(before, after, now, merge);
     if (same(next, now)) continue;
     changed = true;
     if (next) byId.set(id, next);
@@ -163,6 +170,8 @@ export class Store {
    * back that change alone and keeps later edits, including other people's.
    */
   private undoStack: UndoEntry[] = [];
+  /** Proposal types removed while this browser was open, in case someone was still adding work to one. */
+  private removedTypes = new Map<string, Category>();
   private rowsCache: { key: unknown[]; rows: Row[] } | null = null;
   private proposalRows: { key: unknown[]; map: WeakMap<Proposal, Row[]> } | null = null;
 
@@ -247,11 +256,25 @@ export class Store {
     }
     this.state = { ...this.state, data: { ...d, ...patch } };
     this.emit();
+    this.keepUsedTypes(d.categories);
   }
 
   private replaceFromRemote(data: AppData) {
+    const { categories } = this.state.data;
     this.state = { ...this.state, data: normalizeData(data) };
     this.emit();
+    this.keepUsedTypes(categories);
+  }
+
+  /** Put back a type that one person removed while another was adding a proposal or goal to it. */
+  private keepUsedTypes(before: Category[]) {
+    const { categories, proposals, settings } = this.state.data;
+    const have = new Set(categories.map((c) => c.id));
+    for (const c of before) if (!have.has(c.id)) this.removedTypes.set(c.id, c);
+    if (!this.removedTypes.size) return;
+    const used = new Set([...proposals.map((p) => p.category), ...settings.goals.flatMap((g) => g.categoryIds)]);
+    const back = [...this.removedTypes.values()].filter((c) => used.has(c.id) && !have.has(c.id));
+    if (back.length) this.commit({ categories: [...categories, ...back] });
   }
 
   /* ───────────── internal commit / persistence ───────────── */
@@ -309,7 +332,7 @@ export class Store {
     this.undoStack.splice(i, 1);
     const { proposals, tasks } = this.state.data;
     const patch: Partial<AppData> = {};
-    const p = revertById(proposals, entry.proposals);
+    const p = revertById(proposals, entry.proposals, (base, ours, theirs) => mergeScored(base, ours, theirs, () => ({ versions: this.state.data.scoringVersions, categories: this.state.data.categories })));
     const t = revertById(tasks, entry.tasks);
     if (p !== proposals) patch.proposals = p;
     if (t !== tasks) patch.tasks = t;
@@ -507,9 +530,7 @@ export class Store {
     if (patch.assigneeId && patch.assigneeId !== prev.assigneeId && next.status === 'active' && patch.order == null) {
       next.order = this.nextOrder(patch.assigneeId);
     }
-    // The owner is never also listed as a collaborator.
-    if (next.collaboratorIds.includes(next.assigneeId)) next.collaboratorIds = next.collaboratorIds.filter((x) => x !== next.assigneeId);
-    next = this.syncRefresh(prev, next);
+    next = this.syncRefresh(prev, dropOwner(next));
     const acts = this.diffActivity(prev, next);
     next = { ...next, activity: [...prev.activity, ...acts], updatedAt: now() };
     this.commit({ proposals: this.mapProposals((p) => (p.id === id ? next : p)) }, { undo: opts.undo ?? `Edit ${prev.bpNumber}` });
@@ -519,7 +540,7 @@ export class Store {
     const set = new Set(ids);
     const proposals = this.mapProposals((p) => {
       if (!set.has(p.id)) return p;
-      let next = this.syncRefresh(p, { ...p, ...patch(p) });
+      let next = this.syncRefresh(p, dropOwner({ ...p, ...patch(p) }));
       if (next.assigneeId !== p.assigneeId && next.status === 'active') next.order = 1000 + p.order;
       next = { ...next, activity: [...p.activity, ...this.diffActivity(p, next)], updatedAt: now() };
       return next;
@@ -560,7 +581,7 @@ export class Store {
     const orderMap = new Map(ids.map((x, i) => [x, i]));
     let proposals = this.mapProposals((p) => {
       if (p.id === id) {
-        const moved = { ...p, assigneeId, collaboratorIds: p.collaboratorIds.filter((x) => x !== assigneeId) };
+        const moved = dropOwner({ ...p, assigneeId });
         const acts = reassigned ? this.diffActivity(p, moved) : [];
         return { ...moved, order: orderMap.get(id)!, activity: [...p.activity, ...acts], updatedAt: reassigned ? now() : p.updatedAt };
       }
@@ -621,6 +642,7 @@ export class Store {
     if (!prev || prev.status !== 'completed') return;
     const next: Proposal = {
       ...prev,
+      collaboratorIds: prev.collaboratorIds.filter((x) => x !== prev.assigneeId),
       status: 'active',
       completedDate: null,
       completedBy: null,
@@ -655,6 +677,7 @@ export class Store {
       completedBy: prev.completedBy,
       collaboratorIds: [...prev.collaboratorIds],
       partNumber: prev.partNumber,
+      complexity: prev.complexity,
       complexitySnapshot: prev.complexitySnapshot,
       firstPass: prev.firstPass,
       deliveryException: prev.deliveryException,
@@ -966,6 +989,7 @@ export class Store {
     const others = categories.filter((c) => c.id !== id);
     const used = proposals.some((p) => p.category === id) || settings.goals.some((g) => g.categoryIds.includes(id));
     if (!gone || used || !others.some((c) => !c.archived)) return null;
+    this.removedTypes.set(id, gone);
     this.commit({ categories: others });
     return gone;
   }
@@ -1102,17 +1126,20 @@ export class Store {
     return this.state.data.agreements;
   }
 
-  /** Add (no id) or change (id) an LTA. What others changed since it was `opened` is kept. Returns its id. */
-  saveAgreement(input: Omit<Agreement, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'source'> & { id?: string }, opened?: Agreement | null): string {
+  /** Add (no id) or change (id) an LTA. What others changed since it was `opened` is kept. Returns its id, or null when it no longer exists. */
+  saveAgreement(input: AgreementInput & { id?: undefined }): string;
+  saveAgreement(input: AgreementInput & { id?: string }, opened?: Agreement | null): string | null;
+  saveAgreement(input: AgreementInput & { id?: string }, opened?: Agreement | null): string | null {
     const list = this.state.data.agreements;
     const prev = input.id ? list.find((a) => a.id === input.id) : undefined;
+    if (input.id && !prev) return null;
     const ownerKey = personKey(input.owner);
     const seen = new Set([ownerKey]);
     const clean = (p: LtaPerson): LtaPerson => ({ employeeId: p.employeeId, name: p.name.trim(), ...(!p.employeeId && p.role && { role: p.role }) });
     const collaborators = input.collaborators.map(clean).filter((p) => p.name && !seen.has(personKey(p)) && seen.add(personKey(p)));
     const at = now();
     const custom = Object.fromEntries(Object.entries(input.custom ?? prev?.custom ?? {}).filter(([, v]) => v != null && v !== ''));
-    const rec: Agreement = {
+    const rec: Agreement = normalizeAgreement({
       id: prev?.id ?? uid('lta'),
       supplier: input.supplier.trim(),
       partNumbers: parsePartNumbers(input.partNumbers.join('\n')),
@@ -1128,7 +1155,7 @@ export class Store {
       updatedAt: at,
       createdBy: prev?.createdBy ?? this.actor(),
       source: prev?.source ?? 'user',
-    };
+    });
     // A person has one role: choosing a new one here updates their other LTAs too.
     const roles = new Map(people(rec).filter((p) => !p.employeeId).map((p) => [personKey(p), roleOf(p)!.id]));
     const outdated = (p: LtaPerson) => !p.employeeId && roles.has(personKey(p)) && roles.get(personKey(p)) !== roleOf(p)!.id;
@@ -1178,7 +1205,11 @@ export class Store {
     return id;
   }
 
-  updateCustomColumn(id: string, patch: Partial<Omit<CustomColumn, 'id' | 'createdAt'>>) {
+  /** Change a custom column. False, changing nothing, when it is gone or its type would change although records have values. */
+  updateCustomColumn(id: string, patch: Partial<Omit<CustomColumn, 'id' | 'createdAt'>>): boolean {
+    const was = this.customColumns.find((c) => c.id === id);
+    const { proposals, agreements } = this.state.data;
+    if (!was || (patch.type && patch.type !== was.type && [...proposals, ...agreements].some((x) => x.custom?.[id] != null))) return false;
     this.updateSettings({
       customColumns: this.customColumns.map((c) => {
         if (c.id !== id) return c;
@@ -1188,6 +1219,7 @@ export class Store {
         return next;
       }),
     });
+    return true;
   }
 
   /** Removes the column definition. Values stay on the proposals, so restoring brings them back. */
@@ -1261,14 +1293,20 @@ export class Store {
     if (!data.settings?.updateNotes) data = { ...data, settings: { ...data.settings, updateNotes: this.updateNotes } };
     // Backups made before LTAs existed keep the LTAs already here (and don't bring samples back).
     if (!data.agreements) data = { ...data, agreements: this.state.data.agreements, meta: { ...data.meta, ltaSamples: true } };
-    const full: AppData = { ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } };
+    await this.swap({ ...normalizeData(data), meta: { ...data.meta, schemaVersion: SCHEMA_VERSION } });
+  }
+
+  private async swap(data: AppData) {
     if (this.repo?.replace) {
-      await this.repo.replace(full);
+      await this.repo.replace(data);
+      // A shared workspace has already handed it over, along with anything that arrived since.
+      if (this.repo.kind !== 'remote') this.replaceFromRemote(data);
       this.clearUndo();
       return;
     }
     this.undoStack = [];
-    this.commit({ ...full });
+    this.commit({ ...data });
+    await this.flush();
   }
 
   private clearUndo() {
@@ -1280,16 +1318,7 @@ export class Store {
   async resetDemo() {
     const seed = generateSeed(todayISO());
     // Update notes describe the app, not the sample data, so a reset keeps them.
-    const data: AppData = { ...seed, settings: { ...seed.settings, updateNotes: this.updateNotes } };
-    if (this.repo?.replace) {
-      await this.repo.replace(data);
-      this.clearUndo();
-      return;
-    }
-    this.undoStack = [];
-    if (this.repo) await this.repo.clear();
-    this.commit({ ...data });
-    await this.flush();
+    await this.swap({ ...seed, settings: { ...seed.settings, updateNotes: this.updateNotes } });
   }
 }
 

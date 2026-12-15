@@ -62,11 +62,13 @@ In a relational backend these become separate tables (`proposal_tags`, `proposal
 
 `DataRepository` defines `load()`, `save(data, changedCollections)` and `clear()`. The store debounces writes for 250 ms and saves only the collections that changed.
 
-- `IndexedDbRepository` stores one object store per collection plus a key/value store for settings and meta.
+- `IndexedDbRepository` stores one object store per collection plus a key/value store for settings and meta. It writes only the records that changed, combined with what another tab of the same browser saved to them.
 - `MemoryRepository` is the fallback when IndexedDB is unavailable (some private-browsing modes), and is used by the tests.
 
 - `SyncRepository` (when `VITE_SYNC_URL` is set) loads the shared dataset from `GET /api/state`, compares each save record by record with what it last had, and posts only changed records to `/api/ops`. A WebSocket delivers every save in the order the server stored it, our own included. Reset and restore use `/api/replace`, which makes every client download everything again; they report a failure and change nothing when the server can't be reached.
 - **People editing at once.** The server keeps only the last version of a record, so a save can overwrite one its author hadn't seen. Each save says which revision it was based on (`b`). Every browser uses that to work out what the save changed and applies only that (`mergeRecord` in `src/domain/merge.ts`), in the same order, so all of them get the same record: different fields are both kept, and for the same field the later save wins. If the result differs from what the server stored, the author of the save sends it, or another browser does a few seconds later.
+- **Large saves** are split, because the server answers a save over 512 KB by telling everyone to download again, and earlier versions are kept across such downloads so a late save can still be understood. Nothing is sent while the live connection is down.
+- **Frozen scores** are calculated from the inputs stored beside them, so when two people's scoring is combined the result is calculated again (`mergeScored` in `src/domain/scoring.ts`).
 - **Offline.** Unsent records are kept in IndexedDB per tab with the version they were based on. They are combined with the server's data on reconnect, or the next time the site is opened in that browser if the tab was closed. Web Locks tell which tabs are still open.
 - **Undo and open forms** use the same merge: `revertChange` takes back only values still as that change left them, and saving a goal or an LTA sends only what was changed in the form.
 - The Worker (`server/src/index.ts`) accepts requests only from the allowed browser origins, validates collections, ids and sizes, stores one Durable Object key per record and broadcasts changes and presence. There is no authentication.
@@ -88,7 +90,7 @@ None of this has been provisioned. It needs corporate IT, security and data-gove
 These three are data, not code, so they can be changed in the app and are shared like any other record.
 
 - **Columns** (`src/domain/columns.ts`). Each tracker has a list of `ColumnSpec`s (`proposalColumns(category)` or `LTA_COLUMNS`, plus custom columns) and an optional saved `ColumnLayout` of order, hidden columns, extras shown and renamed headings. `resolveColumns` combines the two, so a column added later in code appears in its usual place in layouts saved earlier. Proposal layouts are stored on the `Category`, the LTA layout in `settings.ltaColumns`. The heading row, its menu, the Columns button and the Configuration page all use `src/ui/trackerColumns.tsx`. To add a built-in column: add it to `proposalColumns`, its width, alignment and sort value to `src/pages/tracker/columnView.ts`, and its cell and CSV value to `src/pages/tracker/cells.tsx` (for LTAs, `LTA_COLUMNS` and `src/pages/ltas/columns.tsx`).
-- **Proposal types.** A type is a `Category` record with any id; nothing in the app lists the types by name. A type with proposals, or one a goal is limited to, can be archived but not removed: its proposals stay in analytics, and its tab stays while it has active work.
+- **Proposal types.** A type is a `Category` record with any id; nothing in the app lists the types by name. A type with proposals, or one a goal is limited to, can be archived but not removed: its proposals stay in analytics, and its tab stays while it has active work. If one person removes a type while another is adding a proposal to it, the type is put back.
 - **Goals** (`src/domain/goals.ts`). A year without its own target carries on from the latest earlier one, and editing a past year does not change the years after it. Goals are for the team; `individual` adds per-person targets (an even share for counts, the team target for averages, unless set). To add something to measure: add it to `GoalMetric`, `GOAL_METRICS` and `measure`. The LTA goal has a fixed id (`goal-ltas`) and its number is also written to `settings.ltaGoal` for browsers still on an older version.
 
 ## Performance
@@ -100,6 +102,7 @@ Tracker and LTA rows are memoized components, and `store.rows()` caches the deri
 - React 19 + TypeScript (strict) + Vite. There is no UI or chart library: charts are hand-built SVG components (`src/ui/charts.tsx`) using the employee, category, tier and outcome palettes, which were checked for color-vision-deficiency separation.
 - Hash routing (`#/board`, `#/tracker/repairs`, `#/analytics?view=individual`) makes refreshes and deep links work on GitHub Pages without a 404 fallback.
 - Design tokens live in `src/styles/tokens.css`, and all motion durations come from tokens. `prefers-reduced-motion` disables animation.
+- `src/ui/ErrorBoundary.tsx` wraps the page and the dialogs, so one damaged record can't blank the whole app. It tries again when the data changes.
 - Tooltips are one layer (`src/ui/Tooltip.tsx`) drawn above everything else: add `data-tip` to an element to give it one.
 - Fonts (Inter, Barlow Semi Condensed, IBM Plex Mono) are bundled from npm, so the app makes no third-party requests at runtime.
 

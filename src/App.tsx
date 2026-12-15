@@ -4,10 +4,11 @@ import { searchCustom } from './domain/columns';
 import { fmtDate } from './domain/dates';
 import { useLookups } from './state/hooks';
 import { setLocalUser, store, useData, useLocalUser, useStore } from './state/store';
-import { dismissToast, openProposal, setUI, toast, useUI } from './state/ui';
+import { dismissToast, getUI, openProposal, setUI, toast, useUI } from './state/ui';
 import { IconPlus, IconSearch, IconUndo, IconX } from './ui/icons';
 import { Button, CategoryChip, Modal, Portal, cx } from './ui/primitives';
 import { ProposalDrawer } from './ui/ProposalDrawer';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import { SlideIndicator, useSlideIndicator } from './ui/slide';
 import { AddRefreshModal, NewActionModal } from './ui/NewActionModal';
 import { TaskDrawer } from './ui/TaskDrawer';
@@ -37,6 +38,7 @@ export function App() {
   const ready = useStore((s) => s.ready);
   const route = useUI((s) => s.route);
   const page = route.path[0];
+  const layerKey = useUI((s) => [s.drawerId, s.refreshFrom, !!s.records, !!s.newProposal, s.searchOpen].join());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -70,34 +72,48 @@ export function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <TopBar page={page} />
       <main id="main" className="main" key={page}>
-        {!ready ? (
-          <div className="loading" role="status">
-            <div className="loading-bar" />
-            Loading data…
-          </div>
-        ) : page === 'board' ? (
-          <Board />
-        ) : page === 'tracker' ? (
-          <Tracker />
-        ) : page === 'analytics' ? (
-          <Analytics />
-        ) : page === 'config' ? (
-          <Configuration />
-        ) : page === 'ltas' ? (
-          <Ltas />
-        ) : page === 'about' ? (
-          <About />
-        ) : (
-          <Overview />
-        )}
+        <ErrorBoundary resetKey={`${route.path.join('/')}?${route.query}`}>
+          {!ready ? (
+            <div className="loading" role="status">
+              <div className="loading-bar" />
+              Loading data…
+            </div>
+          ) : page === 'board' ? (
+            <Board />
+          ) : page === 'tracker' ? (
+            <Tracker />
+          ) : page === 'analytics' ? (
+            <Analytics />
+          ) : page === 'config' ? (
+            <Configuration />
+          ) : page === 'ltas' ? (
+            <Ltas />
+          ) : page === 'about' ? (
+            <About />
+          ) : (
+            <Overview />
+          )}
+        </ErrorBoundary>
       </main>
       {ready && page !== 'about' && <AboutLink />}
       <BottomNav page={page} />
-      {ready && <GlobalLayers />}
+      {ready && (
+        <ErrorBoundary quiet resetKey={layerKey} onError={closeLayers}>
+          <GlobalLayers />
+        </ErrorBoundary>
+      )}
       <Toasts />
       <TooltipLayer />
     </div>
   );
+}
+
+/** A drawer or dialog that can't be drawn is closed, so the next one opens normally. */
+function closeLayers() {
+  const { drawerId, records, newProposal, refreshFrom, searchOpen } = getUI();
+  if (!drawerId && !records && !newProposal && !refreshFrom && !searchOpen) return;
+  setUI({ drawerId: null, records: null, newProposal: null, refreshFrom: null, searchOpen: false });
+  toast('That could not be opened. Your data is still saved.');
 }
 
 /** Shown under the page on narrow screens, where the top menu has no room for About. */
