@@ -247,7 +247,8 @@ describe('not-tracked fields', () => {
     store.setFirstPass(p.id, { status: 'accurate' });
     expect(store.get(p.id)!.untracked).toEqual(['complexity', 'rangeBoms']);
     const c = structuredClone(store.get(p.id)!.complexity);
-    c.scores.lineItems = 3;
+    // A real change: which sample proposal is completed depends on today's date.
+    c.scores.lineItems = c.scores.lineItems === 3 ? 2 : 3;
     store.updateProposal(p.id, { complexity: c });
     expect(store.get(p.id)!.untracked).toEqual(['rangeBoms']);
     store.setTracked(p.id, 'firstPass', false);
