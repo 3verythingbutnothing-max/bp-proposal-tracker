@@ -99,7 +99,7 @@ describe('LTAs in the store', () => {
     store.saveAgreement({ ...a, supplier: 'Acme Corp' });
     expect(store.agreements.filter((x) => x.id === id)).toHaveLength(1);
     expect(store.agreements.find((x) => x.id === id)!.supplier).toBe('Acme Corp');
-    const gone = store.removeAgreement(id)!;
+    const [gone] = store.removeAgreements([id]);
     expect(store.agreements.some((x) => x.id === id)).toBe(false);
     store.restoreAgreements([gone]);
     expect(store.agreements.some((x) => x.id === id)).toBe(true);

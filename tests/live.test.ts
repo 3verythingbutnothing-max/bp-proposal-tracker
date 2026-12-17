@@ -269,7 +269,7 @@ describe('random use', { timeout: 60000 }, () => {
         case 3: s.addNote(pid, `note ${i}`); break;
         case 4: s.addChecklistItem(pid, `item ${i}`); break;
         case 5: s.createTask({ title: `Task ${i}`, assigneeId: s.data.employees[0].id }); break;
-        case 6: if (tasks.length) s.deleteTask(tasks[rnd(tasks.length)].id); break;
+        case 6: if (tasks.length) s.deleteItems([tasks[rnd(tasks.length)].id]); break;
         case 7: s.undo(); break;
         case 8: s.saveGoal(withTarget(ltaGoalOf(s.data.settings), year + rnd(3), 10 + rnd(20), year)); break;
         case 9: s.setColumnLayout('spares', { ...s.columnLayout('spares'), labels: { due: `Due ${i}` } }); break;

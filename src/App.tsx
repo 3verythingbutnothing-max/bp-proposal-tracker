@@ -13,6 +13,7 @@ import { SlideIndicator, useSlideIndicator } from './ui/slide';
 import { AddRefreshModal, NewActionModal } from './ui/NewActionModal';
 import { TaskDrawer } from './ui/TaskDrawer';
 import { RecordsDrawer } from './ui/RecordsDrawer';
+import { DeleteDialog } from './ui/DeleteDialog';
 import { Overview } from './pages/Overview';
 import { Board } from './pages/Board';
 import { Tracker } from './pages/Tracker';
@@ -234,6 +235,7 @@ function GlobalLayers() {
       <NewActionModal open={!!np} preset={np ?? {}} onClose={() => setUI({ newProposal: null })} />
       <AddRefreshModal proposalId={refreshFrom} onClose={() => setUI({ refreshFrom: null })} />
       {searchOpen && <GlobalSearch onClose={() => setUI({ searchOpen: false })} />}
+      <DeleteDialog />
       <IdentityModal />
     </>
   );

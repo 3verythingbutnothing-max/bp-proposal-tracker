@@ -67,7 +67,7 @@ it('a change during socket reconnect keeps the other tab’s saved note', async 
 it.each(['delete', 'bulk'])('Undo before the delayed echo of %s sticks', async action => {
   const a = await browser();
   [...server.sockets][0].lag = 1200;
-  if (action === 'delete') a.deleteProposal(id);
+  if (action === 'delete') a.deleteItems([id]);
   else a.completeProposals(seed.proposals.filter(p => p.status === 'active').slice(0, 3).map(p => p.id));
   await tick(400);
   a.undoLatest()();

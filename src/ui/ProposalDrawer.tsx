@@ -8,6 +8,7 @@ import { useLookups } from '../state/hooks';
 import { store, useData, useRows } from '../state/store';
 import { closeProposal, openProposal, setUI, toast } from '../state/ui';
 import { toggleComplete, undoable } from './actions';
+import { askDelete } from './DeleteDialog';
 import { ComplexityScorer } from './ComplexityScorer';
 import {
   IconCheck,
@@ -20,7 +21,7 @@ import {
   IconTrash,
   IconX,
 } from './icons';
-import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Modal, Popover, Segmented, Select, TierBadge, cx, usePopover } from './primitives';
+import { Avatar, Button, CategoryChip, Drawer, Field, IconButton, Popover, Segmented, Select, TierBadge, cx, usePopover } from './primitives';
 import { TagPicker } from './TagPicker';
 import { CustomFieldInput, columnsFor } from './CustomColumns';
 import { SlideIndicator, useSlideIndicator } from './slide';
@@ -60,7 +61,6 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
   const cat = L.catById.get(p.category);
   const today = new Date().toISOString().slice(0, 10);
   const more = usePopover();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const original = p.originalId ? store.get(p.originalId) : undefined;
   const tabSlide = useSlideIndicator<HTMLElement>(tab);
   const roundNo = p.rounds?.length ?? 0;
@@ -108,7 +108,7 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
                 <button type="button" className="menu-item" onClick={() => { more.close(); void navigator.clipboard?.writeText(p.bpNumber); toast('B&P number copied'); }}>
                   <IconCopy size={16} /> Copy B&P number
                 </button>
-                <button type="button" className="menu-item danger" onClick={() => { more.close(); setConfirmDelete(true); }}>
+                <button type="button" className="menu-item danger" onClick={() => { more.close(); askDelete('items', [p.id]); }}>
                   <IconTrash size={16} /> Delete proposal
                 </button>
               </div>
@@ -150,30 +150,6 @@ function DrawerBody({ p, tab, setTab }: { p: Proposal; tab: Tab; setTab: (t: Tab
         {tab === 'notes' && <NotesTab p={p} />}
         {tab === 'activity' && <ActivityTab p={p} />}
       </div>
-      <Modal
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        title={`Delete ${p.bpNumber}?`}
-        width={460}
-        footer={
-          <>
-            <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setConfirmDelete(false);
-                closeProposal();
-                store.deleteProposal(p.id);
-                undoable(`${p.bpNumber} deleted`);
-              }}
-            >
-              Delete proposal
-            </Button>
-          </>
-        }
-      >
-        <p className="prose">This removes the proposal, its notes and activity from this browser’s demonstration data. You can undo immediately afterward.</p>
-      </Modal>
     </div>
   );
 }

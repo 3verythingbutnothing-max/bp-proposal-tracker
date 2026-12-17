@@ -100,7 +100,7 @@ it('preserves exact custom headings ahead of aliases in a Spares tracker export'
   store.setCustomValue(id, eng, '3');
   const cols = resolveColumns(trackerSpecs('spares', store.data.categories[0], store.customColumns)).filter(c => c.visible);
   const [head, body] = csv.parseCSV(csv.toCSV([cols.map(c => c.label), cols.map(c => csvValue(c, rows()[0], useLookups()))]));
-  store.deleteProposal(id);
+  store.deleteItems([id]);
   const c = read(body, autoMap(head, store.customColumns));
   expect(c.include).toBe(true);
   expect([c.proposal.category, c.proposal.custom?.[k], c.proposal.custom?.[eng]]).toEqual(['spares', 'Repairs', '3']);
