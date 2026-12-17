@@ -1,11 +1,11 @@
-import type { ActionTask, Agreement, Proposal } from '../domain/types';
+import type { ActionTask, Agreement, AltSource, Proposal } from '../domain/types';
 import { store, useData } from '../state/store';
 import { closeProposal, getUI, setUI, toast, useUI, type DeleteRequest } from '../state/ui';
 import { IconTrash } from './icons';
 import { Button, IconButton, Modal, cx } from './primitives';
 
 /**
- * Deleting proposals, action items and LTAs. Every delete button opens the same confirmation, which
+ * Deleting proposals, action items, price agreements and alternate sources. Every delete button opens the same confirmation, which
  * says what will go and from where, leaves out anything the person may not delete (with the
  * reason), and offers Undo afterward.
  */
@@ -17,7 +17,7 @@ export function askDelete(kind: DeleteRequest['kind'], ids: string[]) {
 type Entry = { id: string; name: string; blocked: string | null };
 
 /** Why a record can't be deleted, or null. A host with its own rules (the workbench) supplies them. */
-const whyNotDelete = (_record: { kind: 'proposal'; value: Proposal } | { kind: 'task'; value: ActionTask } | { kind: 'agreement'; value: Agreement }): string | null => null;
+const whyNotDelete = (_record: { kind: 'proposal'; value: Proposal } | { kind: 'task'; value: ActionTask } | { kind: 'agreement'; value: Agreement } | { kind: 'source'; value: AltSource }): string | null => null;
 
 /** The trash button on a row or card. It never opens the record it sits on. */
 export function DeleteButton({ kind, id, name, className }: { kind: DeleteRequest['kind']; id: string; name: string; className?: string }) {
@@ -44,7 +44,12 @@ function entries(request: DeleteRequest): Entry[] {
   for (const id of request.ids) {
     if (request.kind === 'agreements') {
       const a = store.data.agreements.find((x) => x.id === id);
-      if (a) out.push({ id, name: `${a.supplier} LTA`, blocked: whyNotDelete({ kind: 'agreement', value: a }) });
+      if (a) out.push({ id, name: `${a.supplier} agreement`, blocked: whyNotDelete({ kind: 'agreement', value: a }) });
+      continue;
+    }
+    if (request.kind === 'sources') {
+      const s = store.data.sources.find((x) => x.id === id);
+      if (s) out.push({ id, name: `${s.supplier} for ${s.partNumber}`, blocked: whyNotDelete({ kind: 'source', value: s }) });
       continue;
     }
     const p = store.get(id);
@@ -60,7 +65,8 @@ function entries(request: DeleteRequest): Entry[] {
 
 function describe(request: DeleteRequest, list: Entry[]) {
   if (request.kind === 'agreements')
-    return 'It’s removed from the LTA list, LTA analytics and goal counts for everyone.';
+    return 'It’s removed from Price agreements, LTA analytics and goal counts for everyone.';
+  if (request.kind === 'sources') return 'It’s removed from Alternate sources for everyone.';
   const proposals = list.filter((e) => store.get(e.id)).length;
   const tasks = list.length - proposals;
   const parts = [];
@@ -75,11 +81,12 @@ export function DeleteDialog() {
   useData((d) => d.proposals);
   useData((d) => d.tasks);
   useData((d) => d.agreements);
+  useData((d) => d.sources);
   const close = () => setUI({ deleting: null });
   const list = request ? entries(request) : [];
   const allowed = list.filter((e) => !e.blocked);
   const blocked = list.filter((e) => e.blocked);
-  const noun = request?.kind === 'agreements' ? 'LTA' : 'item';
+  const noun = request?.kind === 'agreements' ? 'agreement' : request?.kind === 'sources' ? 'source' : 'item';
   const title = !request ? '' : list.length === 1 ? `Delete ${list[0].name}?` : `Delete ${list.length} ${noun}s?`;
 
   const confirm = () => {
@@ -91,6 +98,11 @@ export function DeleteDialog() {
     if (request.kind === 'agreements') {
       const gone = store.removeAgreements(ids);
       if (gone.length) toast(`${what} deleted`, { action: { label: 'Undo', run: () => store.restoreAgreements(gone) } });
+      return;
+    }
+    if (request.kind === 'sources') {
+      const gone = store.removeSources(ids);
+      if (gone.length) toast(`${what} deleted`, { action: { label: 'Undo', run: () => store.restoreSources(gone) } });
       return;
     }
     if (store.deleteItems(ids)) toast(`${what} deleted`, { action: { label: 'Undo', run: store.undoLatest() } });

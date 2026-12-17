@@ -62,7 +62,7 @@ export function Overview() {
         <Kpi label={`Completed in ${MONTHS_LONG[month - 1]}`} value={m.thisMonth.length} sub={`${m.ytd.length} year to date`} onClick={() => openRecords({ title: `Completed in ${MONTHS_LONG[month - 1]} ${year}`, ids: m.thisMonth.map((r) => r.key) })} />
         <Kpi label="On-time delivery" value={fmtPct(m.otd.rate)} sub={`YTD · ${m.otd.onTime} of ${m.otd.eligible}${m.otd.viaException ? ` · ${m.otd.viaException} by exception` : ''}`} onClick={() => navigate('analytics', { view: 'team', focus: 'otd' })} />
         <Kpi label="First-pass accuracy" value={fmtPct(m.fpa.rate)} sub={`YTD · ${m.fpa.corrections} needed corrections`} onClick={() => navigate('analytics', { view: 'team', focus: 'fpa' })} />
-        <Kpi label="LTAs" value={<>{ltas}<span className="kpi-of">/ {ltaGoal}</span></>} sub={`${year} goal · ${goalLeft(ltas, ltaGoal)}`} onClick={() => navigate('ltas')} />
+        <Kpi label="LTAs" value={<>{ltas}<span className="kpi-of">/ {ltaGoal}</span></>} sub={`${year} goal · ${goalLeft(ltas, ltaGoal)}`} onClick={() => navigate('ltas', { kind: 'lta' })} />
       </section>
 
       <GoalsPanel year={year} />

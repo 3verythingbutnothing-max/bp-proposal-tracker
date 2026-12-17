@@ -1,6 +1,6 @@
 import { isValidISO } from '../domain/dates';
-import { termEnd } from '../domain/lta';
-import type { Agreement, Employee, ISODate, LtaPerson } from '../domain/types';
+import { termEndMonths } from '../domain/lta';
+import type { Agreement, AltSource, Employee, ISODate, LtaPerson } from '../domain/types';
 
 /**
  * Sample long-term agreements, generated relative to the anchor date. Every supplier, part number,
@@ -29,8 +29,8 @@ const NOTES = [
   '',
 ];
 
-/** [year offset, month, day, supplier, owner, collaborators, term in years or null]. Owners 0–2 are teammates, 3–5 Supply Chain PMs, 6+ buyers (their LTAs don't count toward the goal). */
-type Row = [number, number, number, number, number, number[], number | null];
+/** [year offset, month, day, supplier, owner, collaborators, term in years or null, term in months]. Owners 0–2 are teammates, 3–5 Supply Chain PMs, 6+ buyers (their LTAs don't count toward the goal). A term in months makes a shorter price agreement. */
+type Row = [number, number, number, number, number, number[], number | null, number?];
 const ROWS: Row[] = [
   // Three years back: mostly expired by now.
   [-3, 2, 14, 0, 0, [], 2], [-3, 5, 2, 2, 1, [3], 3], [-3, 8, 21, 4, 2, [], 2], [-3, 11, 9, 7, 3, [0], 3],
@@ -50,7 +50,12 @@ const ROWS: Row[] = [
   [0, 8, 26, 2, 0, [1, 2], 3], [0, 9, 23, 6, 2, [], 2], [0, 10, 20, 9, 1, [4], 3], [0, 12, 3, 11, 0, [], 5],
   // This year, made by buyers. Kept last so earlier sample ids and part numbers don't change.
   [0, 4, 8, 4, 6, [], 2], [0, 10, 6, 13, 7, [0], 3],
+  // Shorter price agreements: not LTAs, so they never count toward the goal.
+  [-1, 8, 12, 1, 0, [], null, 9], [0, 2, 24, 7, 2, [], null, 6], [0, 6, 2, 12, 1, [0], null, 9], [0, 9, 14, 3, 0, [], null, 6],
 ];
+
+/** Programs the samples support. Fictional. */
+const PROGRAMS = ['Atlas', 'Beacon', 'Cobalt', 'Driftwood', ''];
 
 function partNumbers(i: number): string[] {
   const n = 1 + (i % 3);
@@ -66,7 +71,7 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
   };
   const year = Number(anchor.slice(0, 4));
   const out: Agreement[] = [];
-  ROWS.forEach(([dy, m, d, s, o, collabs, term], i) => {
+  ROWS.forEach(([dy, m, d, s, o, collabs, term, months], i) => {
     const y = year + dy;
     const signed = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     if (!isValidISO(signed) || signed > anchor) return;
@@ -82,7 +87,8 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
       collaborators,
       ...(o >= 6 && { countsTowardGoal: false }),
       signedDate: signed,
-      expiresDate: term ? termEnd(signed, term) : null,
+      expiresDate: months ? termEndMonths(signed, months) : term ? termEndMonths(signed, term * 12) : null,
+      ...(PROGRAMS[i % PROGRAMS.length] && { program: PROGRAMS[i % PROGRAMS.length] }),
       fileRef: i % 2 ? `https://example.com/agreements/LTA-${y}-${String(i + 1).padStart(2, '0')}` : `S:\\Supply Chain\\LTAs\\${y}\\${supplier}.pdf`,
       notes: NOTES[i % NOTES.length],
       createdAt: at,
@@ -92,4 +98,36 @@ export function seedAgreements(anchor: ISODate, employees: Employee[]): Agreemen
     });
   });
   return out;
+}
+
+/**
+ * Sample alternate sources: a few parts from the sample agreements with other suppliers that can
+ * supply them. Fictional, with fixed ids.
+ */
+export function seedSources(anchor: ISODate, employees: Employee[]): AltSource[] {
+  const team = [...employees].filter((e) => e.active).sort((a, b) => a.order - b.order);
+  const year = Number(anchor.slice(0, 4));
+  const rows: [number, number, number, number, number][] = [
+    // [sample row, supplier, months ago, person, note]
+    [2, 9, 14, 0, 0], [2, 11, 3, 1, 1], [5, 1, 10, 2, 2], [9, 4, 7, 0, 0], [9, 13, 2, 1, 3],
+    [16, 6, 5, 2, 1], [21, 0, 4, 0, 2], [21, 14, 1, 1, 0], [30, 8, 6, 2, 3], [33, 10, 0, 0, 1],
+  ];
+  const notes = ['First article passed.', 'Quoted within 5% of the current source.', '', 'Approved for spares only.'];
+  return rows.map(([r, sup, ago, who, note], i) => {
+    const total = year * 12 + Number(anchor.slice(5, 7)) - 1 - ago;
+    let date = `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}-${String(3 + ((i * 5) % 24)).padStart(2, '0')}`;
+    if (date > anchor) date = anchor;
+    const at = `${date}T15:00:00.000Z`;
+    return {
+      id: `src-sample-${String(i + 1).padStart(2, '0')}`,
+      partNumber: partNumbers(r)[0],
+      supplier: SUPPLIERS[sup],
+      addedDate: date,
+      addedBy: team[who]?.displayName ?? 'Sample',
+      notes: notes[note],
+      createdAt: at,
+      updatedAt: at,
+      source: 'seed' as const,
+    };
+  });
 }

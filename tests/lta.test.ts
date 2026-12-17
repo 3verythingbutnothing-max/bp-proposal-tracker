@@ -4,7 +4,7 @@ import { MemoryRepository } from '../src/data/repository';
 import { generateSeed } from '../src/data/seed';
 import { seedAgreements } from '../src/data/seedAgreements';
 import { DEFAULT_EMPLOYEES } from '../src/domain/defaults';
-import { cumulativeByMonth, goalByOwner, goalProgress, goalScale, signedByNow, ltaStatus, parsePartNumbers, tallyPeople, termEnd } from '../src/domain/lta';
+import { agreementIssues, countsTowardGoal, cumulativeByMonth, goalByOwner, goalProgress, goalScale, isLongTerm, isLta, signedByNow, ltaStatus, parsePartNumbers, tallyPeople, termEnd, termEndMonths, termLabel, termMonths, underMinimum } from '../src/domain/lta';
 import type { Agreement, AppData, LtaPerson } from '../src/domain/types';
 import { store } from '../src/state/store';
 
@@ -82,7 +82,48 @@ describe('LTA rules', () => {
     expect(a).toEqual(b);
     expect(a.every((x) => x.signedDate <= '2026-12-11' && x.source === 'seed')).toBe(true);
     expect(new Set(a.map((x) => x.id)).size).toBe(a.length);
-    expect(a.filter((x) => x.signedDate.startsWith('2026')).length).toBeLessThan(15);
+    expect(a.filter((x) => x.signedDate.startsWith('2026') && isLta(x)).length).toBeLessThan(15);
+    expect(a.some((x) => !isLta(x) && !underMinimum(x))).toBe(true);
+  });
+});
+
+describe('Price agreement terms', () => {
+  it('measures the term from received to expiration in whole months', () => {
+    expect(termEndMonths('2026-01-15', 6)).toBe('2026-07-14');
+    expect(termEndMonths('2026-08-31', 6)).toBe('2027-02-28');
+    expect(termEndMonths('2026-11-10', 3)).toBe('2027-02-09');
+    expect(termMonths({ signedDate: '2026-01-15', expiresDate: '2027-01-14' })).toBe(12);
+    expect(termMonths({ signedDate: '2026-01-15', expiresDate: '2027-01-13' })).toBe(11);
+    expect(termMonths({ signedDate: '2026-01-15', expiresDate: null })).toBeNull();
+    expect(termLabel({ signedDate: '2026-01-15', expiresDate: '2026-10-14' })).toBe('9 mo');
+    expect(termLabel({ signedDate: '2026-01-15', expiresDate: '2027-07-14' })).toBe('1.5 yr');
+  });
+
+  it('12 months or more, or no end date, is an LTA; shorter ones only when marked', () => {
+    expect(isLongTerm({ signedDate: '2026-01-15', expiresDate: '2027-01-14' })).toBe(true);
+    expect(isLongTerm({ signedDate: '2026-01-15', expiresDate: '2027-01-13' })).toBe(false);
+    expect(isLta({ signedDate: '2026-01-15', expiresDate: null })).toBe(true);
+    expect(isLta({ signedDate: '2026-01-15', expiresDate: '2026-09-30' })).toBe(false);
+    expect(isLta({ signedDate: '2026-01-15', expiresDate: '2026-09-30', lta: true })).toBe(true);
+  });
+
+  it('only LTAs count toward the goal', () => {
+    const short = lta('2026-02-01', '2026-10-31');
+    const marked = lta('2026-03-01', '2026-10-31', { lta: true });
+    const list = [lta('2026-01-10'), short, marked, lta('2026-04-01', null, { countsTowardGoal: false })];
+    expect(countsTowardGoal(short)).toBe(false);
+    expect(countsTowardGoal(marked)).toBe(true);
+    expect(goalProgress(list, 2026, 15, '2026-06-01')).toMatchObject({ signed: 2, offGoal: 1 });
+    expect(tallyPeople(list, DEFAULT_EMPLOYEES).reduce((n, x) => n + x.towardGoal, 0)).toBe(2);
+  });
+
+  it('a price agreement runs at least 6 months', () => {
+    const base = { supplier: 'Test', partNumbers: ['P-1'], owner: emily, signedDate: '2026-01-15' };
+    expect(agreementIssues({ ...base, expiresDate: '2026-07-14' })).toEqual([]);
+    expect(agreementIssues({ ...base, expiresDate: '2026-07-13' })[0]).toMatch(/at least 6 months/);
+    expect(agreementIssues({ ...base, expiresDate: '2026-07-13' }, false)).toEqual([]);
+    expect(agreementIssues({ ...base, expiresDate: '2026-01-01' })[0]).toMatch(/before the received date/);
+    expect(agreementIssues({ ...base, supplier: ' ', partNumbers: [], expiresDate: null })).toHaveLength(2);
   });
 });
 
@@ -90,6 +131,16 @@ describe('LTAs in the store', () => {
   beforeEach(async () => {
     await store.init(new MemoryRepository());
     await store.resetDemo();
+  });
+
+  it('keeps the program and the hand-set LTA flag', () => {
+    const id = store.saveAgreement({ supplier: 'Test', partNumbers: ['P-1'], owner: emily, collaborators: [], signedDate: '2026-01-15', expiresDate: '2026-09-30', lta: true, program: ' Atlas ', fileRef: '', notes: '' });
+    expect(store.agreements.find((a) => a.id === id)).toMatchObject({ lta: true, program: 'Atlas' });
+    const a = store.agreements.find((x) => x.id === id)!;
+    store.saveAgreement({ ...a, lta: false, program: '' }, a);
+    const b = store.agreements.find((x) => x.id === id)!;
+    expect(b.lta).toBeUndefined();
+    expect(b.program).toBeUndefined();
   });
 
   it('adds, edits and removes LTAs; the owner is never also a collaborator', () => {

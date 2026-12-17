@@ -1,4 +1,4 @@
-import { seedAgreements } from './seedAgreements';
+import { seedAgreements, seedSources } from './seedAgreements';
 import { addBusinessDays, addDays, diffDays, fmtDate, isWeekend, parseISO } from '../domain/dates';
 import {
   DEFAULT_CATEGORIES,
@@ -330,6 +330,7 @@ export function generateSeed(anchor: ISODate, seed = DEFAULT_SEED): AppData {
     proposals,
     tasks,
     agreements: seedAgreements(anchor, employees),
+    sources: seedSources(anchor, employees),
     scoringVersions: [config],
     settings: { ...DEFAULT_SETTINGS, holidays: [] },
     meta: { schemaVersion: SCHEMA_VERSION, seededAt: createdAt, seedAnchor: anchor, seed, ltaSamples: true },

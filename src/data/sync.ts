@@ -30,9 +30,10 @@ const KEYED: Partial<Record<Collection, string>> = {
   proposals: 'id',
   tasks: 'id',
   agreements: 'id',
+  sources: 'id',
   scoringVersions: 'version',
 };
-const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'scoringVersions', 'settings', 'meta'];
+const ALL: Collection[] = ['employees', 'categories', 'tags', 'proposals', 'tasks', 'agreements', 'sources', 'scoringVersions', 'settings', 'meta'];
 const BATCH = 400;
 /** The server asks everyone to download again instead of passing on a larger save, so bigger ones are split. */
 const BATCH_CHARS = 400 * 1024;

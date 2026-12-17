@@ -38,6 +38,7 @@ const { AddRefreshModal } = await import('../src/ui/NewActionModal');
 const { Analytics } = await import('../src/pages/Analytics');
 
 const { Ltas } = await import('../src/pages/Ltas');
+const { Sources } = await import('../src/pages/Sources');
 
 let root: ReturnType<typeof createRoot>;
 let remote: LiveHandlers;
@@ -147,4 +148,27 @@ test('a double click on Save updates an LTA once', () => {
   tick(80);
   if (button.isConnected && !button.closest('[inert]')) act(() => button.click());
   expect(store.agreements).toHaveLength(before);
+});
+
+test('Price agreements filter to LTAs, and a 12-month term locks the LTA toggle on', () => {
+  mount(h(Ltas));
+  expect(el('h1').textContent).toBe('Price agreements');
+  const all = document.querySelectorAll('tbody tr').length;
+  const lta = [...document.querySelectorAll<HTMLElement>('.seg button, [role=radio]')].find((b) => b.textContent === 'LTAs')!;
+  act(() => lta.click());
+  const ltas = document.querySelectorAll('tbody tr').length;
+  expect(ltas).toBeGreaterThan(0);
+  expect(ltas).toBeLessThan(all);
+  const long = store.agreements.find((a) => a.expiresDate === null)!;
+  mount(h(LtaEditor, { open: true, agreement: long, onClose() {} }));
+  const toggle = el('.lta-toggle-row input');
+  expect((toggle as HTMLInputElement).checked).toBe(true);
+  expect((toggle as HTMLInputElement).disabled).toBe(true);
+});
+
+test('Alternate sources list each part with its suppliers', () => {
+  mount(h(Sources));
+  expect(el('h1').textContent).toBe('Alternate sources');
+  expect(document.querySelectorAll('.source-group').length).toBeGreaterThan(0);
+  expect(document.querySelectorAll('.source-row').length).toBe(store.sources.length);
 });

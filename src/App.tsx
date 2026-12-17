@@ -21,19 +21,21 @@ import { Analytics } from './pages/Analytics';
 import { Configuration } from './pages/Configuration';
 import { About, currentVersion } from './pages/About';
 import { Ltas } from './pages/Ltas';
+import { Sources } from './pages/Sources';
 
 /** `short` is the phone bottom-menu label (six items share a 375px-wide bar). */
 const NAV: { key: string; label: string; short?: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'board', label: 'Action Item Board' },
   { key: 'tracker', label: 'Proposal Tracker', short: 'Tracker' },
-  { key: 'ltas', label: 'LTAs' },
+  { key: 'ltas', label: 'Price agreements', short: 'Agreements' },
+  { key: 'sources', label: 'Alternate sources', short: 'Sources' },
   { key: 'analytics', label: 'Analytics' },
   { key: 'config', label: 'Configuration', short: 'Config' },
   { key: 'about', label: 'About' },
 ];
-/** Six labels don't fit a phone's bottom menu, so on phones About is a link at the end of each page. */
-const BOTTOM_NAV = NAV.filter((n) => n.key !== 'about');
+/** Six labels don't fit a phone's bottom menu, so on phones About is a link at the end of each page and Alternate sources one on Price agreements. */
+const BOTTOM_NAV = NAV.filter((n) => n.key !== 'about' && n.key !== 'sources');
 
 export function App() {
   const ready = useStore((s) => s.ready);
@@ -89,6 +91,8 @@ export function App() {
             <Configuration />
           ) : page === 'ltas' ? (
             <Ltas />
+          ) : page === 'sources' ? (
+            <Sources />
           ) : page === 'about' ? (
             <About />
           ) : (

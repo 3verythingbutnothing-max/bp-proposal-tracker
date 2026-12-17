@@ -25,7 +25,7 @@ export class FakeServer {
     }
   }
   data() {
-    const out: Record<string, unknown> = { employees: [], categories: [], tags: [], proposals: [], tasks: [], agreements: [], scoringVersions: [] };
+    const out: Record<string, unknown> = { employees: [], categories: [], tags: [], proposals: [], tasks: [], agreements: [], sources: [], scoringVersions: [] };
     for (const { c, v } of this.records.values()) Array.isArray(out[c]) ? (out[c] as unknown[]).push(v) : (out[c] = v);
     return structuredClone(out) as unknown as AppData;
   }
