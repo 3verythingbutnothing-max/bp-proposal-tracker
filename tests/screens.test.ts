@@ -39,6 +39,7 @@ const { Analytics } = await import('../src/pages/Analytics');
 
 const { Ltas } = await import('../src/pages/Ltas');
 const { Sources } = await import('../src/pages/Sources');
+const { Overview } = await import('../src/pages/Overview');
 
 let root: ReturnType<typeof createRoot>;
 let remote: LiveHandlers;
@@ -171,4 +172,21 @@ test('Alternate sources list each part with its suppliers', () => {
   expect(el('h1').textContent).toBe('Alternate sources');
   expect(document.querySelectorAll('.source-group').length).toBeGreaterThan(0);
   expect(document.querySelectorAll('.source-row').length).toBe(store.sources.length);
+});
+
+test('Overview switches between the team and one person', () => {
+  const person = store.data.employees.find((e) => e.active && store.data.proposals.some((p) => p.assigneeId === e.id && p.status === 'active'))!;
+  const team = store.data.proposals.filter((p) => p.status === 'active').length;
+  const theirs = store.data.proposals.filter((p) => p.status === 'active' && p.assigneeId === person.id).length;
+  setUI({ route: { path: ['overview'], query: new URLSearchParams() } });
+  mount(h(Overview));
+  const active = () => el('.kpi .kpi-value').textContent;
+  expect(active()).toBe(String(team));
+  expect(document.querySelector('.overview-person')).toBeNull();
+  expect(document.body.textContent).toContain('Team workload');
+  act(() => setUI({ route: { path: ['overview'], query: new URLSearchParams({ view: 'individual', employee: person.id }) } }));
+  expect(active()).toBe(String(theirs));
+  expect((el('.overview-person') as HTMLSelectElement).value).toBe(person.id);
+  expect(document.body.textContent).toContain('Action items');
+  expect(document.body.textContent).not.toContain('Team workload');
 });

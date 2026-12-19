@@ -180,6 +180,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; line-height
 .input.is-invalid { border-color: var(--bad); }
 .input.is-muted { color: var(--muted); }
 .input-sm { height: 34px; font-size: var(--fs-sm); padding: 0 10px; }
+.overview-person { width: auto; min-width: 180px; align-self: center; }
 .input-narrow { width: 84px; }
 select.input { appearance: none; padding-right: 32px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235d6672' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center; }
 /* Styled dropdown (Select) — replaces native <select> everywhere */
